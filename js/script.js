@@ -67,14 +67,17 @@ const animals = [
 ];
 
 const listContainer = document.querySelector('#pets-list');
+const petsCount = document.querySelector('#pets-count');
 
 const staticExampleCard = document.querySelector('#pets-list .card');
 if (staticExampleCard) {
     staticExampleCard.remove();
 }
 
-// Динамічно створює картки тварин із атрибутами та умовними класами і додає їх у DOM
+// Динамічно створює картки тварин із атрибутами та умовними класами і оновлює лічильник
 function renderPets(animalArray) {
+    listContainer.innerHTML = '';
+
     for (const animal of animalArray) {
         const article = document.createElement('article');
         article.classList.add('card');
@@ -108,21 +111,109 @@ function renderPets(animalArray) {
         species.classList.add('card__species');
         species.textContent = animal.species;
 
+        const age = document.createElement('p');
+        age.classList.add('card__age');
+        age.textContent = `Вік: ${animal.ageYears} р.`;
+
         const description = document.createElement('p');
         description.classList.add('card__description');
         description.textContent = animal.description;
 
-        article.append(badge, imageBox, title, species, description);
+        article.append(badge, imageBox, title, species, age, description);
         listContainer.append(article);
+    }
+
+    if (petsCount) {
+        petsCount.textContent = `Кількість тварин у каталозі: ${animalArray.length}`;
     }
 }
 
 renderPets(animals);
 
-const petsCount = document.querySelector('#pets-count');
-if (petsCount) {
-    petsCount.textContent = `Кількість тварин у каталозі: ${animals.length}`;
+const addPetForm = document.querySelector('#add-pet-form');
+const nameInput = document.querySelector('#pet-name');
+const speciesSelect = document.querySelector('#pet-species');
+const sizeSelect = document.querySelector('#pet-size');
+const ageInput = document.querySelector('#pet-age');
+const descriptionInput = document.querySelector('#pet-description');
+const ageError = document.querySelector('#age-error');
+const speciesFilter = document.querySelector('#species-filter');
+
+// Повертає стандартне фото для нового запису відповідно до виду тварини
+function getDefaultImageBySpecies(species) {
+    if (species === 'Кіт') return 'assets/img/images.jpg';
+    if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
+    return 'assets/img/Goldfish.jpg';
 }
+
+// Повертає CSS-клас бейджа відповідно до вибраного розміру тварини
+function getBadgeClassBySize(size) {
+    if (size === 'Малий') return 'card__badge--small';
+    if (size === 'Великий') return 'card__badge--large';
+    return 'card__badge--medium';
+}
+
+// Валідує поле віку під час введення: забороняє від'ємні значення та вік понад 50 років
+ageInput.addEventListener('input', () => {
+    const ageValue = Number(ageInput.value);
+
+    if (ageInput.value === '') {
+        ageInput.setCustomValidity('');
+        ageError.textContent = '';
+    } else if (ageValue < 0) {
+        const message = 'Вік тварини не може бути від’ємним.';
+        ageInput.setCustomValidity(message);
+        ageError.textContent = message;
+    } else if (ageValue > 50) {
+        const message = 'Вік тварини не може перевищувати 50 років.';
+        ageInput.setCustomValidity(message);
+        ageError.textContent = message;
+    } else {
+        ageInput.setCustomValidity('');
+        ageError.textContent = '';
+    }
+});
+
+// Обробляє надсилання форми, додає нову тварину в масив і перемальовує список без перезавантаження
+addPetForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+
+    const nameValue = nameInput.value.trim();
+    const speciesValue = speciesSelect.value;
+    const sizeValue = sizeSelect.value;
+    const ageValue = Number(ageInput.value);
+    const descriptionValue = descriptionInput.value.trim();
+
+    const newPet = {
+        name: nameValue,
+        species: speciesValue,
+        ageYears: ageValue,
+        badgeText: sizeValue,
+        badgeClass: getBadgeClassBySize(sizeValue),
+        image: getDefaultImageBySpecies(speciesValue),
+        alt: `${nameValue} (${speciesValue})`,
+        description: descriptionValue
+    };
+
+    animals.push(newPet);
+    speciesFilter.value = 'all';
+    renderPets(animals);
+
+    addPetForm.reset();
+    ageError.textContent = '';
+});
+
+// Фільтрує список карток на сторінці при зміні виду тварини у випадаючому списку
+speciesFilter.addEventListener('change', () => {
+    const selectedSpecies = speciesFilter.value;
+
+    if (selectedSpecies === 'all') {
+        renderPets(animals);
+    } else {
+        const filteredAnimals = animals.filter(animal => animal.species === selectedSpecies);
+        renderPets(filteredAnimals);
+    }
+});
 
 // Фільтрує масив тварин за видом та класифікує їх за віком («молода» або «доросла»)
 function filterAndClassifyAnimals(animalArray, targetSpecies) {
