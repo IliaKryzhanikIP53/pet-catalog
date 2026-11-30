@@ -313,3 +313,27 @@ img {
         grid-template-columns: repeat(4, 1fr);
     }
 }
+
+.filters__button:disabled {
+     background-color: #8a9b8c;
+     cursor: not-allowed;
+ }
+
+.api-controls {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 12px 0 20px;
+    flex-wrap: wrap;
+}
+
+.api-status {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #2e5732;
+}
+
+.api-status--error {
+    color: #bc4749;
+}

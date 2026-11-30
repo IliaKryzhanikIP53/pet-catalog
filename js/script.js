@@ -1,5 +1,7 @@
 ﻿console.log('script.js підключено');
 
+const DOG_API_URL = 'https://dog.ceo/api/breeds/image/random';
+
 const animals = [
     {
         name: 'Британська короткошерста',
@@ -130,6 +132,79 @@ function renderPets(animalArray) {
 
 renderPets(animals);
 
+const refreshDogBtn = document.querySelector('#refresh-dog-btn');
+const apiStatus = document.querySelector('#api-status');
+const speciesFilter = document.querySelector('#species-filter');
+
+// Виділяє назву породи з URL зображення Dog CEO API
+function extractBreedFromUrl(imageUrl) {
+    const parts = imageUrl.split('/breeds/');
+    if (parts.length < 2) return 'Випадкова порода';
+    return parts[1].split('/')[0].replaceAll('-', ' ');
+}
+
+// Завантажує випадкове фото собаки з Dog CEO API (https://dog.ceo/api/breeds/image/random) та оновлює каталог
+async function loadData() {
+    refreshDogBtn.disabled = true;
+    apiStatus.classList.remove('api-status--error');
+    apiStatus.textContent = 'Завантаження фото собаки з API...';
+
+    try {
+        const response = await fetch(DOG_API_URL);
+
+        if (!response.ok) {
+            throw new Error(`Помилка HTTP: статус ${response.status}`);
+        }
+
+        const data = await response.json();
+        console.log(data);
+
+        if (data.status !== 'success') {
+            throw new Error('Сервіс Dog CEO повернув статус помилки');
+        }
+
+        const breedName = extractBreedFromUrl(data.message);
+        const formattedBreed = breedName.charAt(0).toUpperCase() + breedName.slice(1);
+        const randomAge = Math.floor(Math.random() * 10) + 1;
+
+        const apiDogCard = {
+            name: formattedBreed,
+            species: 'Собака',
+            ageYears: randomAge,
+            badgeText: 'Середній',
+            badgeClass: 'card__badge--medium',
+            image: data.message,
+            alt: `Фото собаки породи ${formattedBreed}`,
+            description: `Випадковий собака з каталогу порід (статус API: ${data.status}).`,
+            isFromApi: true
+        };
+
+        const existingApiIndex = animals.findIndex(item => item.isFromApi);
+        if (existingApiIndex !== -1) {
+            animals[existingApiIndex] = apiDogCard;
+        } else {
+            animals.push(apiDogCard);
+        }
+
+        if (speciesFilter.value === 'all') {
+            renderPets(animals);
+        } else {
+            renderPets(animals.filter(animal => animal.species === speciesFilter.value));
+        }
+
+        apiStatus.textContent = '';
+    } catch (error) {
+        console.error('Помилка під час запиту до Dog CEO API:', error);
+        apiStatus.classList.add('api-status--error');
+        apiStatus.textContent = 'Не вдалося завантажити дані з сервера. Перевірте підключення до інтернету та натисніть «Оновити».';
+    } finally {
+        refreshDogBtn.disabled = false;
+    }
+}
+
+refreshDogBtn.addEventListener('click', loadData);
+loadData();
+
 const addPetForm = document.querySelector('#add-pet-form');
 const nameInput = document.querySelector('#pet-name');
 const speciesSelect = document.querySelector('#pet-species');
@@ -137,7 +212,6 @@ const sizeSelect = document.querySelector('#pet-size');
 const ageInput = document.querySelector('#pet-age');
 const descriptionInput = document.querySelector('#pet-description');
 const ageError = document.querySelector('#age-error');
-const speciesFilter = document.querySelector('#species-filter');
 
 // Повертає стандартне фото для нового запису відповідно до виду тварини
 function getDefaultImageBySpecies(species) {
