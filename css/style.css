@@ -337,3 +337,29 @@ img {
 .api-status--error {
     color: #bc4749;
 }
+.card {
+    cursor: pointer;
+    user-select: none;
+}
+
+.card--favorite {
+    border: 2px solid #bc4749;
+    background-color: #fffaf5;
+    box-shadow: 0 6px 18px rgba(188, 71, 73, 0.18);
+}
+
+.card__favorite {
+    margin-top: 12px;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background-color: #f1ece1;
+    color: #5c4f42;
+    transition: background-color 0.2s, color 0.2s;
+}
+
+.card__favorite--active {
+    background-color: #bc4749;
+    color: #ffffff;
+}

@@ -1,314 +1,336 @@
-﻿console.log('script.js підключено');
+﻿// Обрано фреймворк Vue 3 (через CDN), оскільки він не потребує кроків збірки чи Babel-транспіляції у браузері та дозволяє декларативно керувати станом компонентів.
 
 const DOG_API_URL = 'https://dog.ceo/api/breeds/image/random';
+const { createApp } = Vue;
 
-const animals = [
-    {
-        name: 'Британська короткошерста',
-        species: 'Кіт',
-        ageYears: 3,
-        anchorId: 'cats',
-        badgeText: 'Середній',
-        badgeClass: 'card__badge--medium',
-        image: 'assets/img/images.jpg',
-        alt: 'Британська короткошерста кішка',
-        description: 'Спокійна та лагідна порода котів із густою шерстю для затишного дому.'
-    },
-    {
-        name: 'Мейн-кун',
-        species: 'Кіт',
-        ageYears: 1,
-        badgeText: 'Великий',
-        badgeClass: 'card__badge--large',
-        image: 'assets/img/big%20cat.jpg',
-        alt: 'Кіт породи Мейн-кун',
-        description: 'Велика, пухнаста та товариська порода домашніх котів із грайливим характером.'
-    },
-    {
-        name: 'Золотистий ретривер',
-        species: 'Собака',
-        ageYears: 5,
-        anchorId: 'dogs',
-        badgeText: 'Великий',
-        badgeClass: 'card__badge--large',
-        image: 'assets/img/gold%20ret.jpg',
-        alt: 'Собака Золотистий ретривер',
-        description: 'Активний, відданий та розумний сімейний собака, що обожнює прогулянки.'
-    },
-    {
-        name: 'Французький бульдог',
-        species: 'Собака',
-        ageYears: 0.5,
-        badgeText: 'Середній',
-        badgeClass: 'card__badge--medium',
-        image: 'assets/img/french.jpg',
-        alt: 'Французький бульдог',
-        description: 'Компактний собака з веселим характером, що ідеально підходить для квартири.'
-    },
-    {
-        name: 'Золота рибка',
-        species: 'Риба',
-        ageYears: 2,
-        anchorId: 'fishes',
-        badgeText: 'Малий',
-        badgeClass: 'card__badge--small',
-        image: 'assets/img/Goldfish.jpg',
-        alt: 'Золота рибка',
-        description: 'Класична холодноводна рибка, яка потребує просторого акваріума та фільтрації.'
-    },
-    {
-        name: 'Рибка-півник',
-        species: 'Риба',
-        ageYears: 0.25,
-        badgeText: 'Малий',
-        badgeClass: 'card__badge--small',
-        image: 'assets/img/cock.jpg',
-        alt: 'Рибка-півник',
-        description: 'Яскрава тропічна бійцівська рибка з великими плавниками та легким доглядом.'
-    }
-];
-
-const listContainer = document.querySelector('#pets-list');
-const petsCount = document.querySelector('#pets-count');
-
-const staticExampleCard = document.querySelector('#pets-list .card');
-if (staticExampleCard) {
-    staticExampleCard.remove();
-}
-
-// Динамічно створює картки тварин із атрибутами та умовними класами і оновлює лічильник
+/*
+// Ручний DOM-рендер із Практикуму №7 закоментовано, оскільки виведення карток перенесено у декларативний Vue-компонент PetCard:
 function renderPets(animalArray) {
     listContainer.innerHTML = '';
-
     for (const animal of animalArray) {
         const article = document.createElement('article');
-        article.classList.add('card');
-
-        const ageClass = animal.ageYears < 2 ? 'young' : 'adult';
-        article.classList.add(ageClass);
-        article.dataset.species = animal.species;
-
-        if (animal.anchorId) {
-            article.id = animal.anchorId;
-        }
-
-        const badge = document.createElement('div');
-        badge.classList.add('card__badge', animal.badgeClass);
-        badge.textContent = animal.badgeText;
-
-        const imageBox = document.createElement('div');
-        imageBox.classList.add('card__image-box');
-
-        const img = document.createElement('img');
-        img.classList.add('card__image');
-        img.src = animal.image;
-        img.alt = animal.alt;
-        imageBox.append(img);
-
-        const title = document.createElement('h3');
-        title.classList.add('card__title');
-        title.textContent = animal.name;
-
-        const species = document.createElement('p');
-        species.classList.add('card__species');
-        species.textContent = animal.species;
-
-        const age = document.createElement('p');
-        age.classList.add('card__age');
-        age.textContent = `Вік: ${animal.ageYears} р.`;
-
-        const description = document.createElement('p');
-        description.classList.add('card__description');
-        description.textContent = animal.description;
-
-        article.append(badge, imageBox, title, species, age, description);
+        // ... створення вкладених елементів через createElement та append
         listContainer.append(article);
     }
-
-    if (petsCount) {
-        petsCount.textContent = `Кількість тварин у каталозі: ${animalArray.length}`;
-    }
 }
+*/
 
-renderPets(animals);
-
-const refreshDogBtn = document.querySelector('#refresh-dog-btn');
-const apiStatus = document.querySelector('#api-status');
-const speciesFilter = document.querySelector('#species-filter');
-
-// Виділяє назву породи з URL зображення Dog CEO API
-function extractBreedFromUrl(imageUrl) {
-    const parts = imageUrl.split('/breeds/');
-    if (parts.length < 2) return 'Випадкова порода';
-    return parts[1].split('/')[0].replaceAll('-', ' ');
-}
-
-// Завантажує випадкове фото собаки з Dog CEO API (https://dog.ceo/api/breeds/image/random) та оновлює каталог
-async function loadData() {
-    refreshDogBtn.disabled = true;
-    apiStatus.classList.remove('api-status--error');
-    apiStatus.textContent = 'Завантаження фото собаки з API...';
-
-    try {
-        const response = await fetch(DOG_API_URL);
-
-        if (!response.ok) {
-            throw new Error(`Помилка HTTP: статус ${response.status}`);
+// Компонент картки тварини: отримує дані через props і перемикає локальний стан isFavorite за кліком
+const PetCard = {
+    name: 'PetCard',
+    props: {
+        id: {
+            type: [Number, String],
+            required: true
+        },
+        anchorId: {
+            type: String,
+            default: ''
+        },
+        name: {
+            type: String,
+            required: true
+        },
+        species: {
+            type: String,
+            required: true
+        },
+        ageYears: {
+            type: Number,
+            required: true
+        },
+        badgeText: {
+            type: String,
+            default: 'Середній'
+        },
+        badgeClass: {
+            type: String,
+            default: 'card__badge--medium'
+        },
+        image: {
+            type: String,
+            required: true
+        },
+        alt: {
+            type: String,
+            required: true
+        },
+        description: {
+            type: String,
+            required: true
         }
-
-        const data = await response.json();
-        console.log(data);
-
-        if (data.status !== 'success') {
-            throw new Error('Сервіс Dog CEO повернув статус помилки');
-        }
-
-        const breedName = extractBreedFromUrl(data.message);
-        const formattedBreed = breedName.charAt(0).toUpperCase() + breedName.slice(1);
-        const randomAge = Math.floor(Math.random() * 10) + 1;
-
-        const apiDogCard = {
-            name: formattedBreed,
-            species: 'Собака',
-            ageYears: randomAge,
-            badgeText: 'Середній',
-            badgeClass: 'card__badge--medium',
-            image: data.message,
-            alt: `Фото собаки породи ${formattedBreed}`,
-            description: `Випадковий собака з каталогу порід (статус API: ${data.status}).`,
-            isFromApi: true
+    },
+    emits: ['toggle-favorite'],
+    data() {
+        return {
+            isFavorite: false
         };
-
-        const existingApiIndex = animals.findIndex(item => item.isFromApi);
-        if (existingApiIndex !== -1) {
-            animals[existingApiIndex] = apiDogCard;
-        } else {
-            animals.push(apiDogCard);
+    },
+    computed: {
+        ageCategoryClass() {
+            return this.ageYears < 2 ? 'young' : 'adult';
         }
-
-        if (speciesFilter.value === 'all') {
-            renderPets(animals);
-        } else {
-            renderPets(animals.filter(animal => animal.species === speciesFilter.value));
+    },
+    methods: {
+        toggleFavorite() {
+            this.isFavorite = !this.isFavorite;
+            this.$emit('toggle-favorite', {
+                id: this.id,
+                isFavorite: this.isFavorite
+            });
         }
+    },
+    template: `
+        <article
+            class="card"
+            :class="[ageCategoryClass, { 'card--favorite': isFavorite }]"
+            :id="anchorId || null"
+            :data-species="species"
+            @click="toggleFavorite"
+        >
+            <div class="card__badge" :class="badgeClass">{{ badgeText }}</div>
+            <div class="card__image-box">
+                <img class="card__image" :src="image" :alt="alt">
+            </div>
+            <h3 class="card__title">{{ name }}</h3>
+            <p class="card__species">{{ species }}</p>
+            <p class="card__age">Вік: {{ ageYears }} р.</p>
+            <p class="card__description">{{ description }}</p>
+            <span class="card__favorite" :class="{ 'card__favorite--active': isFavorite }">
+                {{ isFavorite ? '★ Обране' : '☆ В обране' }}
+            </span>
+        </article>
+    `
+};
 
-        apiStatus.textContent = '';
-    } catch (error) {
-        console.error('Помилка під час запиту до Dog CEO API:', error);
-        apiStatus.classList.add('api-status--error');
-        apiStatus.textContent = 'Не вдалося завантажити дані з сервера. Перевірте підключення до інтернету та натисніть «Оновити».';
-    } finally {
-        refreshDogBtn.disabled = false;
-    }
-}
-
-refreshDogBtn.addEventListener('click', loadData);
-loadData();
-
-const addPetForm = document.querySelector('#add-pet-form');
-const nameInput = document.querySelector('#pet-name');
-const speciesSelect = document.querySelector('#pet-species');
-const sizeSelect = document.querySelector('#pet-size');
-const ageInput = document.querySelector('#pet-age');
-const descriptionInput = document.querySelector('#pet-description');
-const ageError = document.querySelector('#age-error');
-
-// Повертає стандартне фото для нового запису відповідно до виду тварини
-function getDefaultImageBySpecies(species) {
-    if (species === 'Кіт') return 'assets/img/images.jpg';
-    if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
-    return 'assets/img/Goldfish.jpg';
-}
-
-// Повертає CSS-клас бейджа відповідно до вибраного розміру тварини
-function getBadgeClassBySize(size) {
-    if (size === 'Малий') return 'card__badge--small';
-    if (size === 'Великий') return 'card__badge--large';
-    return 'card__badge--medium';
-}
-
-// Валідує поле віку під час введення: забороняє від'ємні значення та вік понад 50 років
-ageInput.addEventListener('input', () => {
-    const ageValue = Number(ageInput.value);
-
-    if (ageInput.value === '') {
-        ageInput.setCustomValidity('');
-        ageError.textContent = '';
-    } else if (ageValue < 0) {
-        const message = 'Вік тварини не може бути від’ємним.';
-        ageInput.setCustomValidity(message);
-        ageError.textContent = message;
-    } else if (ageValue > 50) {
-        const message = 'Вік тварини не може перевищувати 50 років.';
-        ageInput.setCustomValidity(message);
-        ageError.textContent = message;
-    } else {
-        ageInput.setCustomValidity('');
-        ageError.textContent = '';
-    }
-});
-
-// Обробляє надсилання форми, додає нову тварину в масив і перемальовує список без перезавантаження
-addPetForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-
-    const nameValue = nameInput.value.trim();
-    const speciesValue = speciesSelect.value;
-    const sizeValue = sizeSelect.value;
-    const ageValue = Number(ageInput.value);
-    const descriptionValue = descriptionInput.value.trim();
-
-    const newPet = {
-        name: nameValue,
-        species: speciesValue,
-        ageYears: ageValue,
-        badgeText: sizeValue,
-        badgeClass: getBadgeClassBySize(sizeValue),
-        image: getDefaultImageBySpecies(speciesValue),
-        alt: `${nameValue} (${speciesValue})`,
-        description: descriptionValue
-    };
-
-    animals.push(newPet);
-    speciesFilter.value = 'all';
-    renderPets(animals);
-
-    addPetForm.reset();
-    ageError.textContent = '';
-});
-
-// Фільтрує список карток на сторінці при зміні виду тварини у випадаючому списку
-speciesFilter.addEventListener('change', () => {
-    const selectedSpecies = speciesFilter.value;
-
-    if (selectedSpecies === 'all') {
-        renderPets(animals);
-    } else {
-        const filteredAnimals = animals.filter(animal => animal.species === selectedSpecies);
-        renderPets(filteredAnimals);
-    }
-});
-
-// Фільтрує масив тварин за видом та класифікує їх за віком («молода» або «доросла»)
-function filterAndClassifyAnimals(animalArray, targetSpecies) {
-    console.log(`--- Тварини виду: ${targetSpecies} ---`);
-
-    for (const animal of animalArray) {
-        if (animal.species === targetSpecies) {
-            const ageCategory = animal.ageYears < 2 ? 'молода' : 'доросла';
-            console.log(`Ім'я/Порода: ${animal.name}, Вік: ${animal.ageYears} р. (${ageCategory})`);
+// Кореневий застосунок Vue 3 із реактивним списком тварин, фільтрацією, формою додавання та запитом до Dog CEO API
+createApp({
+    components: {
+        PetCard
+    },
+    data() {
+        return {
+            animals: [
+                {
+                    id: 1,
+                    name: 'Британська короткошерста',
+                    species: 'Кіт',
+                    ageYears: 3,
+                    anchorId: 'cats',
+                    badgeText: 'Середній',
+                    badgeClass: 'card__badge--medium',
+                    image: 'assets/img/images.jpg',
+                    alt: 'Британська короткошерста кішка',
+                    description: 'Спокійна та лагідна порода котів із густою шерстю для затишного дому.'
+                },
+                {
+                    id: 2,
+                    name: 'Мейн-кун',
+                    species: 'Кіт',
+                    ageYears: 1,
+                    badgeText: 'Великий',
+                    badgeClass: 'card__badge--large',
+                    image: 'assets/img/big%20cat.jpg',
+                    alt: 'Кіт породи Мейн-кун',
+                    description: 'Велика, пухнаста та товариська порода домашніх котів із грайливим характером.'
+                },
+                {
+                    id: 3,
+                    name: 'Золотистий ретривер',
+                    species: 'Собака',
+                    ageYears: 5,
+                    anchorId: 'dogs',
+                    badgeText: 'Великий',
+                    badgeClass: 'card__badge--large',
+                    image: 'assets/img/gold%20ret.jpg',
+                    alt: 'Собака Золотистий ретривер',
+                    description: 'Активний, відданий та розумний сімейний собака, що обожнює прогулянки.'
+                },
+                {
+                    id: 4,
+                    name: 'Французький бульдог',
+                    species: 'Собака',
+                    ageYears: 0.5,
+                    badgeText: 'Середній',
+                    badgeClass: 'card__badge--medium',
+                    image: 'assets/img/french.jpg',
+                    alt: 'Французький бульдог',
+                    description: 'Компактний собака з веселим характером, що ідеально підходить для квартири.'
+                },
+                {
+                    id: 5,
+                    name: 'Золота рибка',
+                    species: 'Риба',
+                    ageYears: 2,
+                    anchorId: 'fishes',
+                    badgeText: 'Малий',
+                    badgeClass: 'card__badge--small',
+                    image: 'assets/img/Goldfish.jpg',
+                    alt: 'Золота рибка',
+                    description: 'Класична холодноводна рибка, яка потребує просторого акваріума та фільтрації.'
+                },
+                {
+                    id: 6,
+                    name: 'Рибка-півник',
+                    species: 'Риба',
+                    ageYears: 0.25,
+                    badgeText: 'Малий',
+                    badgeClass: 'card__badge--small',
+                    image: 'assets/img/cock.jpg',
+                    alt: 'Рибка-півник',
+                    description: 'Яскрава тропічна бійцівська рибка з великими плавниками та легким доглядом.'
+                }
+            ],
+            selectedSpecies: 'all',
+            selectedSize: 'all',
+            favoriteIds: [],
+            isLoading: false,
+            apiStatus: '',
+            isApiError: false,
+            ageError: '',
+            newPet: {
+                name: '',
+                species: '',
+                size: '',
+                ageYears: '',
+                description: ''
+            }
+        };
+    },
+    computed: {
+        filteredAnimals() {
+            return this.animals.filter(animal => {
+                const matchesSpecies = this.selectedSpecies === 'all' || animal.species === this.selectedSpecies;
+                const matchesSize = this.selectedSize === 'all' || animal.badgeText === this.selectedSize;
+                return matchesSpecies && matchesSize;
+            });
         }
+    },
+    methods: {
+        extractBreedFromUrl(imageUrl) {
+            const parts = imageUrl.split('/breeds/');
+            if (parts.length < 2) return 'Випадкова порода';
+            return parts[1].split('/')[0].replaceAll('-', ' ');
+        },
+        getDefaultImageBySpecies(species) {
+            if (species === 'Кіт') return 'assets/img/images.jpg';
+            if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
+            return 'assets/img/Goldfish.jpg';
+        },
+        getBadgeClassBySize(size) {
+            if (size === 'Малий') return 'card__badge--small';
+            if (size === 'Великий') return 'card__badge--large';
+            return 'card__badge--medium';
+        },
+        // Оновлює реактивний список обраних ID після події $emit із дочірнього компонента PetCard
+        handleToggleFavorite({ id, isFavorite }) {
+            if (isFavorite) {
+                if (!this.favoriteIds.includes(id)) {
+                    this.favoriteIds = [...this.favoriteIds, id];
+                }
+            } else {
+                this.favoriteIds = this.favoriteIds.filter(favId => favId !== id);
+            }
+        },
+        // Завантажує випадкове фото собаки з Dog CEO API (https://dog.ceo/api/breeds/image/random)
+        async loadData() {
+            this.isLoading = true;
+            this.isApiError = false;
+            this.apiStatus = 'Завантаження фото собаки з API...';
+
+            try {
+                const response = await fetch(DOG_API_URL);
+
+                if (!response.ok) {
+                    throw new Error(`Помилка HTTP: статус ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                if (data.status !== 'success') {
+                    throw new Error('Сервіс Dog CEO повернув статус помилки');
+                }
+
+                const breedName = this.extractBreedFromUrl(data.message);
+                const formattedBreed = breedName.charAt(0).toUpperCase() + breedName.slice(1);
+                const randomAge = Math.floor(Math.random() * 10) + 1;
+
+                const apiDogCard = {
+                    id: 'api-dog',
+                    name: formattedBreed,
+                    species: 'Собака',
+                    ageYears: randomAge,
+                    badgeText: 'Середній',
+                    badgeClass: 'card__badge--medium',
+                    image: data.message,
+                    alt: `Фото собаки породи ${formattedBreed}`,
+                    description: `Випадковий собака з каталогу порід (статус API: ${data.status}).`
+                };
+
+                const existingIndex = this.animals.findIndex(item => item.id === 'api-dog');
+                if (existingIndex !== -1) {
+                    this.animals.splice(existingIndex, 1, apiDogCard);
+                } else {
+                    this.animals.push(apiDogCard);
+                }
+
+                this.apiStatus = '';
+            } catch (error) {
+                console.error('Помилка під час запиту до Dog CEO API:', error);
+                this.isApiError = true;
+                this.apiStatus = 'Не вдалося завантажити дані з сервера. Перевірте підключення до інтернету та натисніть «Оновити».';
+            } finally {
+                this.isLoading = false;
+            }
+        },
+        validateAge() {
+            const ageInputEl = this.$refs.ageInput;
+            const ageValue = Number(this.newPet.ageYears);
+
+            if (this.newPet.ageYears === '' || this.newPet.ageYears === null) {
+                ageInputEl.setCustomValidity('');
+                this.ageError = '';
+            } else if (ageValue < 0) {
+                const message = 'Вік тварини не може бути від’ємним.';
+                ageInputEl.setCustomValidity(message);
+                this.ageError = message;
+            } else if (ageValue > 50) {
+                const message = 'Вік тварини не може перевищувати 50 років.';
+                ageInputEl.setCustomValidity(message);
+                this.ageError = message;
+            } else {
+                ageInputEl.setCustomValidity('');
+                this.ageError = '';
+            }
+        },
+        handleAddPet() {
+            const ageValue = Number(this.newPet.ageYears);
+
+            this.animals.push({
+                id: Date.now(),
+                name: this.newPet.name,
+                species: this.newPet.species,
+                ageYears: ageValue,
+                badgeText: this.newPet.size,
+                badgeClass: this.getBadgeClassBySize(this.newPet.size),
+                image: this.getDefaultImageBySpecies(this.newPet.species),
+                alt: `${this.newPet.name} (${this.newPet.species})`,
+                description: this.newPet.description
+            });
+
+            this.selectedSpecies = 'all';
+            this.selectedSize = 'all';
+            this.newPet = {
+                name: '',
+                species: '',
+                size: '',
+                ageYears: '',
+                description: ''
+            };
+            this.ageError = '';
+        }
+    },
+    mounted() {
+        this.loadData();
     }
-}
-
-filterAndClassifyAnimals(animals, 'Кіт');
-filterAndClassifyAnimals(animals, 'Собака');
-filterAndClassifyAnimals(animals, 'Риба');
-
-// Переводить вік тварини з років у місяці
-const ageInMonths = years => years * 12;
-
-console.log('--- Вік тварин у місяцях ---');
-for (const animal of animals) {
-    console.log(`${animal.name}: ${ageInMonths(animal.ageYears)} міс.`);
-}
+}).mount('#app');

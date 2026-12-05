@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Каталог тварин</title>
     <link rel="stylesheet" href="css/style.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js" defer></script>
     <script src="js/script.js" defer></script>
 </head>
 <body>
@@ -21,20 +22,28 @@
     </div>
 </header>
 
-<div class="page-layout">
+<div class="page-layout" id="app">
     <main class="page-layout__main">
         <section class="filters" id="add-pet">
             <h2 class="filters__title">Додати тварину</h2>
-            <form class="filters__form" id="add-pet-form">
+            <form class="filters__form" id="add-pet-form" @submit.prevent="handleAddPet">
                 <div class="filters__group">
                     <label for="pet-name" class="filters__label">Назва / порода:</label>
-                    <input type="text" id="pet-name" name="name" class="filters__input" placeholder="Наприклад, Сіамський кіт" required>
+                    <input
+                            type="text"
+                            id="pet-name"
+                            name="name"
+                            class="filters__input"
+                            placeholder="Наприклад, Сіамський кіт"
+                            v-model.trim="newPet.name"
+                            required
+                    >
                 </div>
 
                 <div class="filters__group">
                     <label for="pet-species" class="filters__label">Вид:</label>
-                    <select id="pet-species" name="species" class="filters__select" required>
-                        <option value="" disabled selected>Оберіть вид</option>
+                    <select id="pet-species" name="species" class="filters__select" v-model="newPet.species" required>
+                        <option value="" disabled>Оберіть вид</option>
                         <option value="Кіт">Кіт</option>
                         <option value="Собака">Собака</option>
                         <option value="Риба">Риба</option>
@@ -43,8 +52,8 @@
 
                 <div class="filters__group">
                     <label for="pet-size" class="filters__label">Розмір:</label>
-                    <select id="pet-size" name="size" class="filters__select" required>
-                        <option value="" disabled selected>Оберіть розмір</option>
+                    <select id="pet-size" name="size" class="filters__select" v-model="newPet.size" required>
+                        <option value="" disabled>Оберіть розмір</option>
                         <option value="Малий">Малий</option>
                         <option value="Середній">Середній</option>
                         <option value="Великий">Великий</option>
@@ -53,13 +62,33 @@
 
                 <div class="filters__group">
                     <label for="pet-age" class="filters__label">Вік (років):</label>
-                    <input type="number" id="pet-age" name="ageYears" class="filters__input" min="0" step="any" placeholder="0.5" required>
-                    <span class="filters__error" id="age-error" aria-live="polite"></span>
+                    <input
+                            type="number"
+                            id="pet-age"
+                            name="ageYears"
+                            class="filters__input"
+                            min="0"
+                            step="any"
+                            placeholder="0.5"
+                            ref="ageInput"
+                            v-model.number="newPet.ageYears"
+                            @input="validateAge"
+                            required
+                    >
+                    <span class="filters__error" id="age-error" aria-live="polite">{{ ageError }}</span>
                 </div>
 
                 <div class="filters__group">
                     <label for="pet-description" class="filters__label">Опис:</label>
-                    <input type="text" id="pet-description" name="description" class="filters__input" placeholder="Короткий опис тварини..." required>
+                    <input
+                            type="text"
+                            id="pet-description"
+                            name="description"
+                            class="filters__input"
+                            placeholder="Короткий опис тварини..."
+                            v-model.trim="newPet.description"
+                            required
+                    >
                 </div>
 
                 <button type="submit" class="filters__button">Додати до каталогу</button>
@@ -68,10 +97,10 @@
 
         <section class="filters" id="filters">
             <h2 class="filters__title">Фільтри</h2>
-            <form class="filters__form">
+            <form class="filters__form" @submit.prevent>
                 <div class="filters__group">
                     <label for="species-filter" class="filters__label">Вид тварини:</label>
-                    <select id="species-filter" name="species" class="filters__select">
+                    <select id="species-filter" name="species" class="filters__select" v-model="selectedSpecies">
                         <option value="all">Усі тварини</option>
                         <option value="Кіт">Коти</option>
                         <option value="Собака">Собаки</option>
@@ -81,10 +110,11 @@
 
                 <div class="filters__group">
                     <label for="size-filter" class="filters__label">Розмір:</label>
-                    <select id="size-filter" name="size" class="filters__select">
+                    <select id="size-filter" name="size" class="filters__select" v-model="selectedSize">
                         <option value="all">Будь-який</option>
-                        <option value="small">Малий</option>
-                        <option value="large">Великий</option>
+                        <option value="Малий">Малий</option>
+                        <option value="Середній">Середній</option>
+                        <option value="Великий">Великий</option>
                     </select>
                 </div>
             </form>
@@ -92,31 +122,48 @@
 
         <section class="animals-section" id="animals">
             <h2 class="animals-section__title">Тварини</h2>
-            <p id="pets-count">Кількість тварин у каталозі: 0</p>
+            <p id="pets-count">
+                Кількість тварин у каталозі: {{ filteredAnimals.length }} (обраних: {{ favoriteIds.length }})
+            </p>
 
             <div class="api-controls">
-                <button type="button" id="refresh-dog-btn" class="filters__button">Оновити</button>
-                <p id="api-status" class="api-status" aria-live="polite"></p>
+                <button
+                        type="button"
+                        id="refresh-dog-btn"
+                        class="filters__button"
+                        :disabled="isLoading"
+                        @click="loadData"
+                >
+                    Оновити
+                </button>
+                <p id="api-status" class="api-status" :class="{ 'api-status--error': isApiError }" aria-live="polite">
+                    {{ apiStatus }}
+                </p>
             </div>
 
             <div class="cards-grid" id="pets-list">
-                <article class="card">
-                    <div class="card__badge card__badge--medium">Середній</div>
-                    <div class="card__image-box">
-                        <img class="card__image" src="assets/img/images.jpg" alt="Британська короткошерста кішка">
-                    </div>
-                    <h3 class="card__title">Британська короткошерста</h3>
-                    <p class="card__species">Кіт</p>
-                    <p class="card__age">Вік: 3 р.</p>
-                    <p class="card__description">Спокійна та лагідна порода котів із густою шерстю для затишного дому.</p>
-                </article>
+                <pet-card
+                        v-for="pet in filteredAnimals"
+                        :key="pet.id"
+                        :id="pet.id"
+                        :anchor-id="pet.anchorId"
+                        :name="pet.name"
+                        :species="pet.species"
+                        :age-years="pet.ageYears"
+                        :badge-text="pet.badgeText"
+                        :badge-class="pet.badgeClass"
+                        :image="pet.image"
+                        :alt="pet.alt"
+                        :description="pet.description"
+                        @toggle-favorite="handleToggleFavorite"
+                ></pet-card>
             </div>
         </section>
     </main>
 
     <aside class="care-sidebar">
         <h2 class="care-sidebar__title">Деталі догляду</h2>
-        <p class="care-sidebar__text">Оберіть тварину зі списку, щоб переглянути детальну інформацію про догляд, харчування та умови утримання.</p>
+        <p class="care-sidebar__text">Натисніть на будь-яку картку тварини, щоб додати її до списку «Обране» або зняти позначку.</p>
     </aside>
 </div>
 
