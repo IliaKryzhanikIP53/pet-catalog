@@ -24,6 +24,10 @@
 
 <div class="page-layout" id="app">
     <main class="page-layout__main">
+        <div v-if="storageError" id="storage-status" class="storage-banner" role="alert">
+            {{ storageError }}
+        </div>
+
         <section class="filters" id="add-pet">
             <h2 class="filters__title">Додати тварину</h2>
             <form class="filters__form" id="add-pet-form" @submit.prevent="handleAddPet">
@@ -79,14 +83,26 @@
                 </div>
 
                 <div class="filters__group">
-                    <label for="pet-description" class="filters__label">Опис:</label>
+                    <label for="pet-photo" class="filters__label">URL фото:</label>
+                    <input
+                            type="url"
+                            id="pet-photo"
+                            name="photoUrl"
+                            class="filters__input"
+                            placeholder="https://example.com/pet.jpg"
+                            v-model.trim="newPet.photoUrl"
+                    >
+                </div>
+
+                <div class="filters__group">
+                    <label for="pet-notes" class="filters__label">Нотатки / опис:</label>
                     <input
                             type="text"
-                            id="pet-description"
-                            name="description"
+                            id="pet-notes"
+                            name="notes"
                             class="filters__input"
                             placeholder="Короткий опис тварини..."
-                            v-model.trim="newPet.description"
+                            v-model.trim="newPet.notes"
                             required
                     >
                 </div>
@@ -134,7 +150,7 @@
                         :disabled="isLoading"
                         @click="loadData"
                 >
-                    Оновити
+                    Завантажити фото собаки з API
                 </button>
                 <p id="api-status" class="api-status" :class="{ 'api-status--error': isApiError }" aria-live="polite">
                     {{ apiStatus }}
@@ -152,10 +168,10 @@
                         :age-years="pet.ageYears"
                         :badge-text="pet.badgeText"
                         :badge-class="pet.badgeClass"
-                        :image="pet.image"
-                        :alt="pet.alt"
-                        :description="pet.description"
+                        :photo-url="pet.photoUrl"
+                        :notes="pet.notes"
                         @toggle-favorite="handleToggleFavorite"
+                        @delete-pet="handleDeletePet"
                 ></pet-card>
             </div>
         </section>
@@ -163,7 +179,7 @@
 
     <aside class="care-sidebar">
         <h2 class="care-sidebar__title">Деталі догляду</h2>
-        <p class="care-sidebar__text">Натисніть на будь-яку картку тварини, щоб додати її до списку «Обране» або зняти позначку.</p>
+        <p class="care-sidebar__text">Усі зміни в каталозі автоматично зберігаються в IndexedDB та localStorage і відновлюються після перезавантаження сторінки.</p>
     </aside>
 </div>
 
