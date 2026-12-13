@@ -1,4 +1,4 @@
-﻿// Обрано фреймворк Vue 3 (через CDN) у поєднанні з localStorage та асинхронною IndexedDB (база PetCatalogDB, сховище "pets").
+﻿// Обрано фреймворк Vue 3 (через CDN) у поєднанні з localStorage, IndexedDB та анімацією на HTML5 Canvas API.
 
 const DOG_API_URL = 'https://dog.ceo/api/breeds/image/random';
 const LS_PETS_KEY = 'pets_catalog_v1';
@@ -285,7 +285,7 @@ const PetCard = {
     `
 };
 
-// Кореневий застосунок Vue 3 із синхронізацією даних між IndexedDB та localStorage
+// Кореневий застосунок Vue 3 із синхронізацією даних між IndexedDB, localStorage та анімацією Canvas
 createApp({
     components: {
         PetCard
@@ -302,6 +302,9 @@ createApp({
             storageError: '',
             isIdbAvailable: true,
             ageError: '',
+            isAnimating: true,
+            isManualPause: false,
+            aquariumStatus: 'Анімація активна',
             newPet: {
                 name: '',
                 species: '',
@@ -311,6 +314,23 @@ createApp({
                 notes: ''
             }
         };
+    },
+    created() {
+        // Нереактивні поля для продуктивного циклу requestAnimationFrame без зайвого навантаження на Vue
+        this.animationFrameId = null;
+        this.fishList = [];
+        this.bubbles = [];
+        this.foodPellet = null;
+        this.aquariumObserver = null;
+    },
+    watch: {
+        // Автоматично синхронізує кількість і склад рибок на Canvas при будь-якій зміні списку тварин
+        animals: {
+            handler() {
+                this.syncFishWithCatalog();
+            },
+            deep: true
+        }
     },
     computed: {
         filteredAnimals() {
@@ -336,6 +356,277 @@ createApp({
             if (size === 'Малий') return 'card__badge--small';
             if (size === 'Великий') return 'card__badge--large';
             return 'card__badge--medium';
+        },
+        // Повертає колір рибки на Canvas залежно від виду тварини в каталозі
+        getFishColorBySpecies(species) {
+            if (species === 'Риба') return '#ff8c00';
+            if (species === 'Кіт') return '#e07a5f';
+            if (species === 'Собака') return '#2a9d8f';
+            return '#3a86ff';
+        },
+        // Ініціалізує 2D-контекст Canvas, бульбашки, спостерігач видимості та запускає цикл анімації
+        initAquarium() {
+            const canvas = this.$refs.aquariumCanvas;
+            if (!canvas) return;
+
+            this.bubbles = Array.from({ length: 14 }, () => ({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                radius: 2 + Math.random() * 3.5,
+                speedY: 0.4 + Math.random() * 0.7
+            }));
+
+            this.syncFishWithCatalog();
+            this.setupAquariumVisibilityControl();
+            this.startAnimationLoop();
+        },
+        // Формує масив рибок для Canvas на основі реального масиву this.animals із каталогу
+        syncFishWithCatalog() {
+            const canvas = this.$refs.aquariumCanvas;
+            const width = canvas ? canvas.width : 760;
+            const height = canvas ? canvas.height : 190;
+
+            const existingById = new Map(this.fishList.map(fish => [fish.id, fish]));
+
+            this.fishList = this.animals.map((pet, index) => {
+                const existing = existingById.get(pet.id);
+                if (existing) {
+                    return {
+                        ...existing,
+                        name: pet.name,
+                        color: this.getFishColorBySpecies(pet.species)
+                    };
+                }
+
+                const laneStep = (height - 65) / Math.max(this.animals.length, 1);
+                const baseY = 38 + ((index * laneStep) % (height - 70));
+
+                return {
+                    id: pet.id,
+                    name: pet.name,
+                    color: this.getFishColorBySpecies(pet.species),
+                    x: 50 + Math.random() * (width - 100),
+                    baseY,
+                    y: baseY,
+                    amplitude: 8 + Math.random() * 10,
+                    frequency: 0.018 + Math.random() * 0.012,
+                    phase: Math.random() * Math.PI * 2,
+                    speed: 0.9 + Math.random() * 0.9,
+                    direction: Math.random() > 0.5 ? 1 : -1,
+                    size: pet.badgeText === 'Великий' ? 18 : pet.badgeText === 'Малий' ? 12 : 15,
+                    tailPhase: Math.random() * Math.PI * 2
+                };
+            });
+
+            if (!this.isAnimating && canvas) {
+                this.renderAquariumFrame();
+            }
+        },
+        // Оновлює координати рибок по синусоїді та перемальовує один кадр на Canvas
+        renderAquariumFrame() {
+            const canvas = this.$refs.aquariumCanvas;
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const { width, height } = canvas;
+
+            ctx.clearRect(0, 0, width, height);
+
+            // Піщане дно та декоративні водорості
+            ctx.fillStyle = '#e9d8a6';
+            ctx.fillRect(0, height - 18, width, 18);
+
+            ctx.strokeStyle = '#2d6a4f';
+            ctx.lineWidth = 3;
+            for (let gx = 45; gx < width; gx += 110) {
+                ctx.beginPath();
+                ctx.moveTo(gx, height - 18);
+                ctx.quadraticCurveTo(gx - 8, height - 42, gx + 4, height - 62);
+                ctx.stroke();
+            }
+
+            // Бульбашки повітря
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            for (const bubble of this.bubbles) {
+                bubble.y -= bubble.speedY;
+                if (bubble.y < 8) {
+                    bubble.y = height - 20;
+                    bubble.x = Math.random() * width;
+                }
+                ctx.beginPath();
+                ctx.arc(bubble.x, bubble.y, bubble.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Якщо користувач клікнув по акваріуму — малюємо гранулу корму
+            if (this.foodPellet) {
+                this.foodPellet.y = Math.min(this.foodPellet.y + 0.35, height - 22);
+                this.foodPellet.ttl -= 1;
+
+                ctx.fillStyle = '#bc4749';
+                ctx.beginPath();
+                ctx.arc(this.foodPellet.x, this.foodPellet.y, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (this.foodPellet.ttl <= 0) {
+                    this.foodPellet = null;
+                }
+            }
+
+            if (this.fishList.length === 0) {
+                ctx.fillStyle = '#1b4332';
+                ctx.font = '600 15px system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('Акваріум порожній — додайте тварину до каталогу', width / 2, height / 2);
+                return;
+            }
+
+            // Оновлення позиції кожної рибки по синусоїді та її відмальовування
+            for (const fish of this.fishList) {
+                if (this.foodPellet) {
+                    const dx = this.foodPellet.x - fish.x;
+                    if (Math.abs(dx) > 6) {
+                        fish.direction = dx > 0 ? 1 : -1;
+                    }
+                    fish.x += fish.speed * 1.45 * fish.direction;
+                    fish.baseY += (this.foodPellet.y - fish.baseY) * 0.025;
+                } else {
+                    fish.x += fish.speed * fish.direction;
+                }
+
+                if (fish.x > width - 35) {
+                    fish.x = width - 35;
+                    fish.direction = -1;
+                } else if (fish.x < 35) {
+                    fish.x = 35;
+                    fish.direction = 1;
+                }
+
+                fish.y = fish.baseY + Math.sin(fish.x * fish.frequency + fish.phase) * fish.amplitude;
+                fish.tailPhase += 0.22;
+
+                this.drawFish(ctx, fish);
+            }
+        },
+        // Малює окрему рибку з підписом назви тварини з каталогу
+        drawFish(ctx, fish) {
+            ctx.save();
+            ctx.translate(fish.x, fish.y);
+
+            // Назва запису з каталогу над рибкою
+            ctx.fillStyle = '#1b4332';
+            ctx.font = '600 11px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(fish.name, 0, -fish.size * 0.7 - 6);
+
+            ctx.scale(fish.direction, 1);
+
+            const tailSwing = Math.sin(fish.tailPhase) * 3.5;
+
+            // Хвіст рибки
+            ctx.fillStyle = fish.color;
+            ctx.beginPath();
+            ctx.moveTo(-fish.size + 2, 0);
+            ctx.lineTo(-fish.size - 10, -7 + tailSwing);
+            ctx.lineTo(-fish.size - 10, 7 + tailSwing);
+            ctx.closePath();
+            ctx.fill();
+
+            // Тіло рибки
+            ctx.beginPath();
+            ctx.ellipse(0, 0, fish.size, fish.size * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Око рибки
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(fish.size * 0.48, -fish.size * 0.14, 2.7, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#1d1d1d';
+            ctx.beginPath();
+            ctx.arc(fish.size * 0.53, -fish.size * 0.14, 1.3, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        },
+        // Головний цикл анімації на основі requestAnimationFrame
+        animateAquarium() {
+            if (!this.isAnimating) return;
+            this.renderAquariumFrame();
+            this.animationFrameId = requestAnimationFrame(() => this.animateAquarium());
+        },
+        // Запускає цикл анімації, якщо він ще не активний
+        startAnimationLoop() {
+            if (this.animationFrameId !== null) return;
+            this.isAnimating = true;
+            this.aquariumStatus = 'Анімація активна';
+            this.animateAquarium();
+        },
+        // Коректно зупиняє цикл через cancelAnimationFrame
+        stopAnimationLoop(statusText = 'На паузі') {
+            if (this.animationFrameId !== null) {
+                cancelAnimationFrame(this.animationFrameId);
+                this.animationFrameId = null;
+            }
+            this.isAnimating = false;
+            this.aquariumStatus = statusText;
+        },
+        // Кнопка Старт / Пауза для керування анімацією користувачем
+        toggleAnimation() {
+            if (this.isAnimating) {
+                this.isManualPause = true;
+                this.stopAnimationLoop('Пауза (користувач)');
+            } else {
+                this.isManualPause = false;
+                this.startAnimationLoop();
+            }
+        },
+        // Інтерактивна взаємодія мишею: клік по Canvas додає корм у точку кліку
+        handleCanvasClick(event) {
+            const canvas = this.$refs.aquariumCanvas;
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            this.foodPellet = {
+                x: (event.clientX - rect.left) * scaleX,
+                y: (event.clientY - rect.top) * scaleY,
+                ttl: 260
+            };
+
+            if (!this.isAnimating && !this.isManualPause) {
+                this.startAnimationLoop();
+            } else if (!this.isAnimating) {
+                this.renderAquariumFrame();
+            }
+        },
+        // Зупиняє анімацію при виході Canvas за межі екрана або приховуванні вкладки браузера
+        setupAquariumVisibilityControl() {
+            const canvas = this.$refs.aquariumCanvas;
+            if (!canvas || !('IntersectionObserver' in window)) return;
+
+            this.aquariumObserver = new IntersectionObserver(
+                (entries) => {
+                    const entry = entries[0];
+                    if (!entry.isIntersecting) {
+                        this.stopAnimationLoop('Пауза (поза екраном)');
+                    } else if (!this.isManualPause) {
+                        this.startAnimationLoop();
+                    }
+                },
+                { threshold: 0.1 }
+            );
+            this.aquariumObserver.observe(canvas);
+
+            this.handleVisibilityChange = () => {
+                if (document.hidden) {
+                    this.stopAnimationLoop('Пауза (вкладка прихована)');
+                } else if (!this.isManualPause) {
+                    this.startAnimationLoop();
+                }
+            };
+            document.addEventListener('visibilitychange', this.handleVisibilityChange);
         },
         // Ініціалізує сховища, виконує одноразову міграцію з localStorage в IndexedDB і завантажує список
         async initStorage() {
@@ -513,5 +804,15 @@ createApp({
     },
     async mounted() {
         await this.initStorage();
+        this.initAquarium();
+    },
+    beforeUnmount() {
+        this.stopAnimationLoop();
+        if (this.aquariumObserver) {
+            this.aquariumObserver.disconnect();
+        }
+        if (this.handleVisibilityChange) {
+            document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        }
     }
 }).mount('#app');

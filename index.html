@@ -135,7 +135,38 @@
                 </div>
             </form>
         </section>
+        <section class="aquarium-section" id="aquarium">
+            <div class="aquarium-section__header">
+                <div>
+                    <h2 class="aquarium-section__title">Акваріум каталогу</h2>
+                    <p class="aquarium-section__info">
+                        Рибок в акваріумі: <strong>{{ animals.length }}</strong> (відповідає кількості записів у каталозі)
+                    </p>
+                </div>
+                <div class="aquarium-section__controls">
+                    <span class="aquarium-section__status">{{ aquariumStatus }}</span>
+                    <button
+                            type="button"
+                            id="toggle-aquarium-btn"
+                            class="filters__button"
+                            @click="toggleAnimation"
+                    >
+                        {{ isAnimating ? 'Пауза' : 'Старт' }}
+                    </button>
+                </div>
+            </div>
 
+            <canvas
+                    ref="aquariumCanvas"
+                    id="aquarium-canvas"
+                    class="aquarium-canvas"
+                    width="760"
+                    height="190"
+                    title="Клікніть по акваріуму, щоб підгодувати рибок"
+                    @click="handleCanvasClick"
+            ></canvas>
+            <p class="aquarium-section__hint">Підказка: клікніть у будь-якому місці акваріума, щоб кинути корм рибкам.</p>
+        </section>
         <section class="animals-section" id="animals">
             <h2 class="animals-section__title">Тварини</h2>
             <p id="pets-count">

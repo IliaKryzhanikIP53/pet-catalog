@@ -402,3 +402,63 @@ img {
     background-color: #bc4749;
     color: #ffffff;
 }
+.aquarium-section {
+    background-color: #ffffff;
+    border: 1px solid #d8d2c5;
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 24px;
+    box-shadow: 0 4px 12px rgba(74, 63, 53, 0.06);
+}
+
+.aquarium-section__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.aquarium-section__title {
+    margin: 0 0 4px;
+    font-size: 1.25rem;
+    color: #2d4739;
+}
+
+.aquarium-section__info {
+    margin: 0;
+    font-size: 0.95rem;
+    color: #5c4f42;
+}
+
+.aquarium-section__controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.aquarium-section__status {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #386641;
+}
+
+.aquarium-canvas {
+    display: block;
+    width: 100%;
+    max-width: 760px;
+    height: auto;
+    margin: 0 auto;
+    border-radius: 12px;
+    border: 2px solid #588157;
+    background: linear-gradient(180deg, #d8f3dc 0%, #95d5b2 65%, #74c69d 100%);
+    cursor: pointer;
+}
+
+.aquarium-section__hint {
+    margin: 10px 0 0;
+    font-size: 0.85rem;
+    color: #6c5f52;
+    text-align: center;
+}
