@@ -1,4 +1,5 @@
-﻿// Обрано фреймворк Vue 3 (через CDN) у поєднанні з localStorage, IndexedDB та анімацією на HTML5 Canvas API.
+﻿// Обрано hash-based маршрутизацію (location.hash + подія hashchange) без фреймворків:
+// це дає змогу перемикати маршрути SPA та оновлювати сторінку (F5) на будь-якому шляху без помилки 404.
 
 const DOG_API_URL = 'https://dog.ceo/api/breeds/image/random';
 const LS_PETS_KEY = 'pets_catalog_v1';
@@ -8,9 +9,6 @@ const DB_NAME = 'PetCatalogDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'pets';
 
-const { createApp } = Vue;
-
-// Початковий набір даних каталогу відповідно до моделі варіанта: id, name, species, photoUrl, notes
 const DEFAULT_ANIMALS = [
     {
         id: 1,
@@ -77,9 +75,32 @@ const DEFAULT_ANIMALS = [
     }
 ];
 
-// --- Робота з localStorage (синхронне сховище) ---
+// Глобальний стан застосунку
+const appState = {
+    animals: [],
+    favoriteIds: new Set(),
+    selectedSize: 'all',
+    isIdbAvailable: true,
+    storageError: '',
+    apiStatus: '',
+    isApiError: false,
+    isLoading: false
+};
 
-// Серіалізує та зберігає масив тварин у localStorage
+// Стан Canvas-акваріума (Практикум №12)
+const aquariumState = {
+    animationFrameId: null,
+    isAnimating: true,
+    isManualPause: false,
+    statusText: 'Анімація активна',
+    fishList: [],
+    bubbles: [],
+    foodPellet: null,
+    observer: null
+};
+
+// --- Робота з localStorage (Практикум №11) ---
+
 function saveToLocalStorage(items) {
     try {
         localStorage.setItem(LS_PETS_KEY, JSON.stringify(items));
@@ -88,7 +109,6 @@ function saveToLocalStorage(items) {
     }
 }
 
-// Зчитує та розбирає масив тварин із localStorage із захистом від пошкодженого JSON
 function loadFromLocalStorage() {
     try {
         const raw = localStorage.getItem(LS_PETS_KEY);
@@ -101,9 +121,8 @@ function loadFromLocalStorage() {
     }
 }
 
-// --- Робота з IndexedDB (асинхронне сховище, база PetCatalogDB, store "pets", keyPath "id") ---
+// --- Робота з IndexedDB (Практикум №11) ---
 
-// Відкриває базу даних IndexedDB та створює object store "pets" при першому запуску або оновленні версії
 function openDB() {
     return new Promise((resolve, reject) => {
         if (!('indexedDB' in window)) {
@@ -120,21 +139,12 @@ function openDB() {
             }
         };
 
-        request.onsuccess = (event) => {
-            resolve(event.target.result);
-        };
-
-        request.onerror = (event) => {
-            reject(event.target.error || new Error('Не вдалося відкрити базу даних IndexedDB.'));
-        };
-
-        request.onblocked = () => {
-            reject(new Error('Доступ до бази даних IndexedDB заблоковано іншою вкладкою.'));
-        };
+        request.onsuccess = (event) => resolve(event.target.result);
+        request.onerror = (event) => reject(event.target.error || new Error('Не вдалося відкрити IndexedDB.'));
+        request.onblocked = () => reject(new Error('Доступ до IndexedDB заблоковано іншою вкладкою.'));
     });
 }
 
-// Додає новий запис про тварину до сховища "pets" у транзакції readwrite
 async function addItem(item) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -148,7 +158,6 @@ async function addItem(item) {
     });
 }
 
-// Додає або оновлює запис про тварину за ключем id у сховищі "pets" (put)
 async function updateItem(item) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -162,7 +171,6 @@ async function updateItem(item) {
     });
 }
 
-// Отримує всі записи зі сховища "pets" у транзакції readonly
 async function getAllItems() {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -176,7 +184,6 @@ async function getAllItems() {
     });
 }
 
-// Видаляє запис про тварину за її унікальним id зі сховища "pets"
 async function deleteItem(id) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -190,629 +197,871 @@ async function deleteItem(id) {
     });
 }
 
-// Компонент картки тварини: рендерить дані з props, перемикає локальний прапорець isFavorite та підтримує видалення
-const PetCard = {
-    name: 'PetCard',
-    props: {
-        id: {
-            type: [Number, String],
-            required: true
-        },
-        anchorId: {
-            type: String,
-            default: ''
-        },
-        name: {
-            type: String,
-            required: true
-        },
-        species: {
-            type: String,
-            required: true
-        },
-        ageYears: {
-            type: Number,
-            default: 1
-        },
-        badgeText: {
-            type: String,
-            default: 'Середній'
-        },
-        badgeClass: {
-            type: String,
-            default: 'card__badge--medium'
-        },
-        photoUrl: {
-            type: String,
-            required: true
-        },
-        notes: {
-            type: String,
-            required: true
+async function initStorage() {
+    let lsItems = loadFromLocalStorage();
+    if (!lsItems) {
+        lsItems = [...DEFAULT_ANIMALS];
+        saveToLocalStorage(lsItems);
+    }
+
+    try {
+        let dbItems = await getAllItems();
+        const alreadyMigrated = localStorage.getItem(LS_MIGRATED_KEY) === 'true';
+
+        if (dbItems.length === 0 && !alreadyMigrated && lsItems.length > 0) {
+            for (const item of lsItems) {
+                await addItem({ ...item });
+            }
+            localStorage.setItem(LS_MIGRATED_KEY, 'true');
+            dbItems = await getAllItems();
         }
-    },
-    emits: ['toggle-favorite', 'delete-pet'],
-    data() {
-        return {
-            isFavorite: false
+
+        appState.animals = dbItems;
+        saveToLocalStorage(appState.animals);
+    } catch (error) {
+        console.error('Помилка ініціалізації IndexedDB:', error);
+        appState.isIdbAvailable = false;
+        appState.storageError = 'IndexedDB недоступна у цьому режимі браузера. Дані зберігаються в localStorage.';
+        appState.animals = lsItems;
+    }
+}
+
+// --- Допоміжні функції домену ---
+
+function extractBreedFromUrl(imageUrl) {
+    const parts = imageUrl.split('/breeds/');
+    if (parts.length < 2) return 'Випадкова порода';
+    return parts[1].split('/')[0].replaceAll('-', ' ');
+}
+
+function getDefaultImageBySpecies(species) {
+    if (species === 'Кіт') return 'assets/img/images.jpg';
+    if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
+    return 'assets/img/Goldfish.jpg';
+}
+
+function getBadgeClassBySize(size) {
+    if (size === 'Малий') return 'card__badge--small';
+    if (size === 'Великий') return 'card__badge--large';
+    return 'card__badge--medium';
+}
+
+// --- Повторно використовувані функції рендеру карток (Практикум №7) ---
+
+function createPetCardElement(animal) {
+    const isFav = appState.favoriteIds.has(animal.id);
+    const ageCategoryClass = Number(animal.ageYears) < 2 ? 'young' : 'adult';
+
+    const article = document.createElement('article');
+    article.className = `card ${ageCategoryClass}${isFav ? ' card--favorite' : ''}`;
+    article.dataset.species = animal.species;
+
+    const badge = document.createElement('div');
+    badge.className = `card__badge ${animal.badgeClass || 'card__badge--medium'}`;
+    badge.textContent = animal.badgeText || 'Середній';
+
+    const imageBox = document.createElement('div');
+    imageBox.className = 'card__image-box';
+
+    const img = document.createElement('img');
+    img.className = 'card__image';
+    img.src = animal.photoUrl;
+    img.alt = animal.name;
+    img.onerror = () => {
+        img.src = 'assets/img/images.jpg';
+    };
+    imageBox.append(img);
+
+    const title = document.createElement('h3');
+    title.className = 'card__title';
+    title.textContent = animal.name;
+
+    const speciesEl = document.createElement('p');
+    speciesEl.className = 'card__species';
+    speciesEl.textContent = animal.species;
+
+    const ageEl = document.createElement('p');
+    ageEl.className = 'card__age';
+    ageEl.textContent = `Вік: ${animal.ageYears ?? 1} р.`;
+
+    const descEl = document.createElement('p');
+    descEl.className = 'card__description';
+    descEl.textContent = animal.notes;
+
+    const actions = document.createElement('div');
+    actions.className = 'card__actions';
+
+    // Посилання SPA на сторінку деталей /pets/:id
+    const detailsLink = document.createElement('a');
+    detailsLink.href = `#/pets/${encodeURIComponent(animal.id)}`;
+    detailsLink.className = 'card__details-link';
+    detailsLink.setAttribute('data-link', '');
+    detailsLink.textContent = 'Детальніше';
+
+    const favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    favBtn.className = `card__favorite${isFav ? ' card__favorite--active' : ''}`;
+    favBtn.textContent = isFav ? '★ Обране' : '☆ В обране';
+    favBtn.addEventListener('click', () => {
+        if (appState.favoriteIds.has(animal.id)) {
+            appState.favoriteIds.delete(animal.id);
+        } else {
+            appState.favoriteIds.add(animal.id);
+        }
+        router();
+    });
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'card__delete-btn';
+    deleteBtn.textContent = 'Видалити';
+    deleteBtn.addEventListener('click', () => handleDeletePet(animal.id));
+
+    actions.append(detailsLink, favBtn, deleteBtn);
+    article.append(badge, imageBox, title, speciesEl, ageEl, descEl, actions);
+
+    return article;
+}
+
+// Спільна функція рендеру списку карток у переданий контейнер (використовується у маршрутах "/" та "/species/:species")
+function renderPets(animalArray, container) {
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (animalArray.length === 0) {
+        const emptyMsg = document.createElement('p');
+        emptyMsg.textContent = 'Записів за обраними критеріями не знайдено.';
+        container.append(emptyMsg);
+        return;
+    }
+
+    for (const animal of animalArray) {
+        container.append(createPetCardElement(animal));
+    }
+}
+
+// --- CRUD-операції та запит до Dog CEO API ---
+
+async function handleAddPet(newPetData) {
+    const resolvedPhotoUrl = newPetData.photoUrl || getDefaultImageBySpecies(newPetData.species);
+
+    const createdPet = {
+        id: Date.now(),
+        name: newPetData.name,
+        species: newPetData.species,
+        ageYears: Number(newPetData.ageYears),
+        badgeText: newPetData.size,
+        badgeClass: getBadgeClassBySize(newPetData.size),
+        photoUrl: resolvedPhotoUrl,
+        notes: newPetData.notes
+    };
+
+    try {
+        if (appState.isIdbAvailable) {
+            await addItem(createdPet);
+            appState.animals = await getAllItems();
+        } else {
+            appState.animals.push(createdPet);
+        }
+        saveToLocalStorage(appState.animals);
+    } catch (error) {
+        console.error('Помилка додавання тварини:', error);
+        appState.storageError = 'Не вдалося зберегти новий запис у базу даних.';
+    }
+
+    appState.selectedSize = 'all';
+    router();
+}
+
+async function handleDeletePet(petId, redirectToHome = false) {
+    try {
+        if (appState.isIdbAvailable) {
+            await deleteItem(petId);
+            appState.animals = await getAllItems();
+        } else {
+            appState.animals = appState.animals.filter(pet => String(pet.id) !== String(petId));
+        }
+
+        appState.favoriteIds.delete(petId);
+        saveToLocalStorage(appState.animals);
+    } catch (error) {
+        console.error('Помилка видалення запису:', error);
+        appState.storageError = 'Не вдалося видалити запис із бази даних.';
+    }
+
+    if (redirectToHome) {
+        navigate('/');
+    } else {
+        router();
+    }
+}
+
+async function loadDogFromApi() {
+    appState.isLoading = true;
+    appState.isApiError = false;
+    appState.apiStatus = 'Завантаження фото собаки з API...';
+    router();
+
+    try {
+        const response = await fetch(DOG_API_URL);
+        if (!response.ok) {
+            throw new Error(`Помилка HTTP: статус ${response.status}`);
+        }
+
+        const data = await response.json();
+        if (data.status !== 'success') {
+            throw new Error('Сервіс Dog CEO повернув статус помилки');
+        }
+
+        const breedName = extractBreedFromUrl(data.message);
+        const formattedBreed = breedName.charAt(0).toUpperCase() + breedName.slice(1);
+        const randomAge = Math.floor(Math.random() * 10) + 1;
+
+        const apiDogCard = {
+            id: 'api-dog',
+            name: formattedBreed,
+            species: 'Собака',
+            ageYears: randomAge,
+            badgeText: 'Середній',
+            badgeClass: 'card__badge--medium',
+            photoUrl: data.message,
+            notes: `Випадковий собака з каталогу порід (статус API: ${data.status}).`
         };
-    },
-    computed: {
-        ageCategoryClass() {
-            return this.ageYears < 2 ? 'young' : 'adult';
-        }
-    },
-    methods: {
-        toggleFavorite() {
-            this.isFavorite = !this.isFavorite;
-            this.$emit('toggle-favorite', {
-                id: this.id,
-                isFavorite: this.isFavorite
-            });
-        },
-        requestDelete() {
-            this.$emit('delete-pet', this.id);
-        },
-        handleImageError(event) {
-            event.target.src = 'assets/img/images.jpg';
-        }
-    },
-    template: `
-        <article
-            class="card"
-            :class="[ageCategoryClass, { 'card--favorite': isFavorite }]"
-            :id="anchorId || null"
-            :data-species="species"
-            @click="toggleFavorite"
-        >
-            <div class="card__badge" :class="badgeClass">{{ badgeText }}</div>
-            <div class="card__image-box">
-                <img class="card__image" :src="photoUrl" :alt="name" @error="handleImageError">
-            </div>
-            <h3 class="card__title">{{ name }}</h3>
-            <p class="card__species">{{ species }}</p>
-            <p class="card__age">Вік: {{ ageYears }} р.</p>
-            <p class="card__description">{{ notes }}</p>
-            <div class="card__actions">
-                <span class="card__favorite" :class="{ 'card__favorite--active': isFavorite }">
-                    {{ isFavorite ? '★ Обране' : '☆ В обране' }}
-                </span>
-                <button type="button" class="card__delete-btn" @click.stop="requestDelete">
-                    Видалити
-                </button>
-            </div>
-        </article>
-    `
-};
 
-// Кореневий застосунок Vue 3 із синхронізацією даних між IndexedDB, localStorage та анімацією Canvas
-createApp({
-    components: {
-        PetCard
-    },
-    data() {
+        if (appState.isIdbAvailable) {
+            await updateItem(apiDogCard);
+            appState.animals = await getAllItems();
+        } else {
+            const idx = appState.animals.findIndex(item => item.id === 'api-dog');
+            if (idx !== -1) {
+                appState.animals.splice(idx, 1, apiDogCard);
+            } else {
+                appState.animals.push(apiDogCard);
+            }
+        }
+
+        saveToLocalStorage(appState.animals);
+        appState.apiStatus = '';
+    } catch (error) {
+        console.error('Помилка запиту до Dog CEO API:', error);
+        appState.isApiError = true;
+        appState.apiStatus = 'Не вдалося завантажити дані з сервера. Перевірте підключення до інтернету.';
+    } finally {
+        appState.isLoading = false;
+        router();
+    }
+}
+
+// --- Логіка Canvas-акваріума (Практикум №12) ---
+
+function getFishColorBySpecies(species) {
+    if (species === 'Риба') return '#ff8c00';
+    if (species === 'Кіт') return '#e07a5f';
+    if (species === 'Собака') return '#2a9d8f';
+    return '#3a86ff';
+}
+
+function syncFishWithCatalog(canvas) {
+    const width = canvas ? canvas.width : 760;
+    const height = canvas ? canvas.height : 190;
+    const existingById = new Map(aquariumState.fishList.map(fish => [fish.id, fish]));
+
+    aquariumState.fishList = appState.animals.map((pet, index) => {
+        const existing = existingById.get(pet.id);
+        if (existing) {
+            return { ...existing, name: pet.name, color: getFishColorBySpecies(pet.species) };
+        }
+
+        const laneStep = (height - 65) / Math.max(appState.animals.length, 1);
+        const baseY = 38 + ((index * laneStep) % (height - 70));
+
         return {
-            animals: [],
-            selectedSpecies: 'all',
-            selectedSize: 'all',
-            favoriteIds: [],
-            isLoading: false,
-            apiStatus: '',
-            isApiError: false,
-            storageError: '',
-            isIdbAvailable: true,
-            ageError: '',
-            isAnimating: true,
-            isManualPause: false,
-            aquariumStatus: 'Анімація активна',
-            newPet: {
-                name: '',
-                species: '',
-                size: '',
-                ageYears: '',
-                photoUrl: '',
-                notes: ''
-            }
+            id: pet.id,
+            name: pet.name,
+            color: getFishColorBySpecies(pet.species),
+            x: 50 + Math.random() * (width - 100),
+            baseY,
+            y: baseY,
+            amplitude: 8 + Math.random() * 10,
+            frequency: 0.018 + Math.random() * 0.012,
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.9 + Math.random() * 0.9,
+            direction: Math.random() > 0.5 ? 1 : -1,
+            size: pet.badgeText === 'Великий' ? 18 : pet.badgeText === 'Малий' ? 12 : 15,
+            tailPhase: Math.random() * Math.PI * 2
         };
-    },
-    created() {
-        // Нереактивні поля для продуктивного циклу requestAnimationFrame без зайвого навантаження на Vue
-        this.animationFrameId = null;
-        this.fishList = [];
-        this.bubbles = [];
-        this.foodPellet = null;
-        this.aquariumObserver = null;
-    },
-    watch: {
-        // Автоматично синхронізує кількість і склад рибок на Canvas при будь-якій зміні списку тварин
-        animals: {
-            handler() {
-                this.syncFishWithCatalog();
-            },
-            deep: true
+    });
+}
+
+function drawFish(ctx, fish) {
+    ctx.save();
+    ctx.translate(fish.x, fish.y);
+
+    ctx.fillStyle = '#1b4332';
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(fish.name, 0, -fish.size * 0.7 - 6);
+
+    ctx.scale(fish.direction, 1);
+    const tailSwing = Math.sin(fish.tailPhase) * 3.5;
+
+    ctx.fillStyle = fish.color;
+    ctx.beginPath();
+    ctx.moveTo(-fish.size + 2, 0);
+    ctx.lineTo(-fish.size - 10, -7 + tailSwing);
+    ctx.lineTo(-fish.size - 10, 7 + tailSwing);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, fish.size, fish.size * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(fish.size * 0.48, -fish.size * 0.14, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#1d1d1d';
+    ctx.beginPath();
+    ctx.arc(fish.size * 0.53, -fish.size * 0.14, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function renderAquariumFrame(canvas) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const { width, height } = canvas;
+
+    ctx.clearRect(0, 0, width, height);
+
+    ctx.fillStyle = '#e9d8a6';
+    ctx.fillRect(0, height - 18, width, 18);
+
+    ctx.strokeStyle = '#2d6a4f';
+    ctx.lineWidth = 3;
+    for (let gx = 45; gx < width; gx += 110) {
+        ctx.beginPath();
+        ctx.moveTo(gx, height - 18);
+        ctx.quadraticCurveTo(gx - 8, height - 42, gx + 4, height - 62);
+        ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    for (const bubble of aquariumState.bubbles) {
+        bubble.y -= bubble.speedY;
+        if (bubble.y < 8) {
+            bubble.y = height - 20;
+            bubble.x = Math.random() * width;
         }
-    },
-    computed: {
-        filteredAnimals() {
-            return this.animals.filter(animal => {
-                const matchesSpecies = this.selectedSpecies === 'all' || animal.species === this.selectedSpecies;
-                const matchesSize = this.selectedSize === 'all' || animal.badgeText === this.selectedSize;
-                return matchesSpecies && matchesSize;
-            });
-        }
-    },
-    methods: {
-        extractBreedFromUrl(imageUrl) {
-            const parts = imageUrl.split('/breeds/');
-            if (parts.length < 2) return 'Випадкова порода';
-            return parts[1].split('/')[0].replaceAll('-', ' ');
-        },
-        getDefaultImageBySpecies(species) {
-            if (species === 'Кіт') return 'assets/img/images.jpg';
-            if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
-            return 'assets/img/Goldfish.jpg';
-        },
-        getBadgeClassBySize(size) {
-            if (size === 'Малий') return 'card__badge--small';
-            if (size === 'Великий') return 'card__badge--large';
-            return 'card__badge--medium';
-        },
-        // Повертає колір рибки на Canvas залежно від виду тварини в каталозі
-        getFishColorBySpecies(species) {
-            if (species === 'Риба') return '#ff8c00';
-            if (species === 'Кіт') return '#e07a5f';
-            if (species === 'Собака') return '#2a9d8f';
-            return '#3a86ff';
-        },
-        // Ініціалізує 2D-контекст Canvas, бульбашки, спостерігач видимості та запускає цикл анімації
-        initAquarium() {
-            const canvas = this.$refs.aquariumCanvas;
-            if (!canvas) return;
+        ctx.beginPath();
+        ctx.arc(bubble.x, bubble.y, bubble.radius, 0, Math.PI * 2);
+        ctx.fill();
+    }
 
-            this.bubbles = Array.from({ length: 14 }, () => ({
-                x: Math.random() * canvas.width,
-                y: Math.random() * canvas.height,
-                radius: 2 + Math.random() * 3.5,
-                speedY: 0.4 + Math.random() * 0.7
-            }));
+    if (aquariumState.foodPellet) {
+        aquariumState.foodPellet.y = Math.min(aquariumState.foodPellet.y + 0.35, height - 22);
+        aquariumState.foodPellet.ttl -= 1;
 
-            this.syncFishWithCatalog();
-            this.setupAquariumVisibilityControl();
-            this.startAnimationLoop();
-        },
-        // Формує масив рибок для Canvas на основі реального масиву this.animals із каталогу
-        syncFishWithCatalog() {
-            const canvas = this.$refs.aquariumCanvas;
-            const width = canvas ? canvas.width : 760;
-            const height = canvas ? canvas.height : 190;
+        ctx.fillStyle = '#bc4749';
+        ctx.beginPath();
+        ctx.arc(aquariumState.foodPellet.x, aquariumState.foodPellet.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
 
-            const existingById = new Map(this.fishList.map(fish => [fish.id, fish]));
-
-            this.fishList = this.animals.map((pet, index) => {
-                const existing = existingById.get(pet.id);
-                if (existing) {
-                    return {
-                        ...existing,
-                        name: pet.name,
-                        color: this.getFishColorBySpecies(pet.species)
-                    };
-                }
-
-                const laneStep = (height - 65) / Math.max(this.animals.length, 1);
-                const baseY = 38 + ((index * laneStep) % (height - 70));
-
-                return {
-                    id: pet.id,
-                    name: pet.name,
-                    color: this.getFishColorBySpecies(pet.species),
-                    x: 50 + Math.random() * (width - 100),
-                    baseY,
-                    y: baseY,
-                    amplitude: 8 + Math.random() * 10,
-                    frequency: 0.018 + Math.random() * 0.012,
-                    phase: Math.random() * Math.PI * 2,
-                    speed: 0.9 + Math.random() * 0.9,
-                    direction: Math.random() > 0.5 ? 1 : -1,
-                    size: pet.badgeText === 'Великий' ? 18 : pet.badgeText === 'Малий' ? 12 : 15,
-                    tailPhase: Math.random() * Math.PI * 2
-                };
-            });
-
-            if (!this.isAnimating && canvas) {
-                this.renderAquariumFrame();
-            }
-        },
-        // Оновлює координати рибок по синусоїді та перемальовує один кадр на Canvas
-        renderAquariumFrame() {
-            const canvas = this.$refs.aquariumCanvas;
-            if (!canvas) return;
-            const ctx = canvas.getContext('2d');
-            const { width, height } = canvas;
-
-            ctx.clearRect(0, 0, width, height);
-
-            // Піщане дно та декоративні водорості
-            ctx.fillStyle = '#e9d8a6';
-            ctx.fillRect(0, height - 18, width, 18);
-
-            ctx.strokeStyle = '#2d6a4f';
-            ctx.lineWidth = 3;
-            for (let gx = 45; gx < width; gx += 110) {
-                ctx.beginPath();
-                ctx.moveTo(gx, height - 18);
-                ctx.quadraticCurveTo(gx - 8, height - 42, gx + 4, height - 62);
-                ctx.stroke();
-            }
-
-            // Бульбашки повітря
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-            for (const bubble of this.bubbles) {
-                bubble.y -= bubble.speedY;
-                if (bubble.y < 8) {
-                    bubble.y = height - 20;
-                    bubble.x = Math.random() * width;
-                }
-                ctx.beginPath();
-                ctx.arc(bubble.x, bubble.y, bubble.radius, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            // Якщо користувач клікнув по акваріуму — малюємо гранулу корму
-            if (this.foodPellet) {
-                this.foodPellet.y = Math.min(this.foodPellet.y + 0.35, height - 22);
-                this.foodPellet.ttl -= 1;
-
-                ctx.fillStyle = '#bc4749';
-                ctx.beginPath();
-                ctx.arc(this.foodPellet.x, this.foodPellet.y, 4.5, 0, Math.PI * 2);
-                ctx.fill();
-
-                if (this.foodPellet.ttl <= 0) {
-                    this.foodPellet = null;
-                }
-            }
-
-            if (this.fishList.length === 0) {
-                ctx.fillStyle = '#1b4332';
-                ctx.font = '600 15px system-ui, sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('Акваріум порожній — додайте тварину до каталогу', width / 2, height / 2);
-                return;
-            }
-
-            // Оновлення позиції кожної рибки по синусоїді та її відмальовування
-            for (const fish of this.fishList) {
-                if (this.foodPellet) {
-                    const dx = this.foodPellet.x - fish.x;
-                    if (Math.abs(dx) > 6) {
-                        fish.direction = dx > 0 ? 1 : -1;
-                    }
-                    fish.x += fish.speed * 1.45 * fish.direction;
-                    fish.baseY += (this.foodPellet.y - fish.baseY) * 0.025;
-                } else {
-                    fish.x += fish.speed * fish.direction;
-                }
-
-                if (fish.x > width - 35) {
-                    fish.x = width - 35;
-                    fish.direction = -1;
-                } else if (fish.x < 35) {
-                    fish.x = 35;
-                    fish.direction = 1;
-                }
-
-                fish.y = fish.baseY + Math.sin(fish.x * fish.frequency + fish.phase) * fish.amplitude;
-                fish.tailPhase += 0.22;
-
-                this.drawFish(ctx, fish);
-            }
-        },
-        // Малює окрему рибку з підписом назви тварини з каталогу
-        drawFish(ctx, fish) {
-            ctx.save();
-            ctx.translate(fish.x, fish.y);
-
-            // Назва запису з каталогу над рибкою
-            ctx.fillStyle = '#1b4332';
-            ctx.font = '600 11px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(fish.name, 0, -fish.size * 0.7 - 6);
-
-            ctx.scale(fish.direction, 1);
-
-            const tailSwing = Math.sin(fish.tailPhase) * 3.5;
-
-            // Хвіст рибки
-            ctx.fillStyle = fish.color;
-            ctx.beginPath();
-            ctx.moveTo(-fish.size + 2, 0);
-            ctx.lineTo(-fish.size - 10, -7 + tailSwing);
-            ctx.lineTo(-fish.size - 10, 7 + tailSwing);
-            ctx.closePath();
-            ctx.fill();
-
-            // Тіло рибки
-            ctx.beginPath();
-            ctx.ellipse(0, 0, fish.size, fish.size * 0.55, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Око рибки
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.arc(fish.size * 0.48, -fish.size * 0.14, 2.7, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#1d1d1d';
-            ctx.beginPath();
-            ctx.arc(fish.size * 0.53, -fish.size * 0.14, 1.3, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.restore();
-        },
-        // Головний цикл анімації на основі requestAnimationFrame
-        animateAquarium() {
-            if (!this.isAnimating) return;
-            this.renderAquariumFrame();
-            this.animationFrameId = requestAnimationFrame(() => this.animateAquarium());
-        },
-        // Запускає цикл анімації, якщо він ще не активний
-        startAnimationLoop() {
-            if (this.animationFrameId !== null) return;
-            this.isAnimating = true;
-            this.aquariumStatus = 'Анімація активна';
-            this.animateAquarium();
-        },
-        // Коректно зупиняє цикл через cancelAnimationFrame
-        stopAnimationLoop(statusText = 'На паузі') {
-            if (this.animationFrameId !== null) {
-                cancelAnimationFrame(this.animationFrameId);
-                this.animationFrameId = null;
-            }
-            this.isAnimating = false;
-            this.aquariumStatus = statusText;
-        },
-        // Кнопка Старт / Пауза для керування анімацією користувачем
-        toggleAnimation() {
-            if (this.isAnimating) {
-                this.isManualPause = true;
-                this.stopAnimationLoop('Пауза (користувач)');
-            } else {
-                this.isManualPause = false;
-                this.startAnimationLoop();
-            }
-        },
-        // Інтерактивна взаємодія мишею: клік по Canvas додає корм у точку кліку
-        handleCanvasClick(event) {
-            const canvas = this.$refs.aquariumCanvas;
-            if (!canvas) return;
-            const rect = canvas.getBoundingClientRect();
-            const scaleX = canvas.width / rect.width;
-            const scaleY = canvas.height / rect.height;
-
-            this.foodPellet = {
-                x: (event.clientX - rect.left) * scaleX,
-                y: (event.clientY - rect.top) * scaleY,
-                ttl: 260
-            };
-
-            if (!this.isAnimating && !this.isManualPause) {
-                this.startAnimationLoop();
-            } else if (!this.isAnimating) {
-                this.renderAquariumFrame();
-            }
-        },
-        // Зупиняє анімацію при виході Canvas за межі екрана або приховуванні вкладки браузера
-        setupAquariumVisibilityControl() {
-            const canvas = this.$refs.aquariumCanvas;
-            if (!canvas || !('IntersectionObserver' in window)) return;
-
-            this.aquariumObserver = new IntersectionObserver(
-                (entries) => {
-                    const entry = entries[0];
-                    if (!entry.isIntersecting) {
-                        this.stopAnimationLoop('Пауза (поза екраном)');
-                    } else if (!this.isManualPause) {
-                        this.startAnimationLoop();
-                    }
-                },
-                { threshold: 0.1 }
-            );
-            this.aquariumObserver.observe(canvas);
-
-            this.handleVisibilityChange = () => {
-                if (document.hidden) {
-                    this.stopAnimationLoop('Пауза (вкладка прихована)');
-                } else if (!this.isManualPause) {
-                    this.startAnimationLoop();
-                }
-            };
-            document.addEventListener('visibilitychange', this.handleVisibilityChange);
-        },
-        // Ініціалізує сховища, виконує одноразову міграцію з localStorage в IndexedDB і завантажує список
-        async initStorage() {
-            let lsItems = loadFromLocalStorage();
-            if (!lsItems) {
-                lsItems = [...DEFAULT_ANIMALS];
-                saveToLocalStorage(lsItems);
-            }
-
-            try {
-                let dbItems = await getAllItems();
-                const alreadyMigrated = localStorage.getItem(LS_MIGRATED_KEY) === 'true';
-
-                // Одноразова міграція даних із localStorage у порожнє сховище IndexedDB "pets"
-                if (dbItems.length === 0 && !alreadyMigrated && lsItems.length > 0) {
-                    for (const item of lsItems) {
-                        await addItem({ ...item });
-                    }
-                    localStorage.setItem(LS_MIGRATED_KEY, 'true');
-                    dbItems = await getAllItems();
-                }
-
-                this.animals = dbItems;
-                saveToLocalStorage(this.animals);
-            } catch (error) {
-                console.error('Помилка ініціалізації IndexedDB:', error);
-                this.isIdbAvailable = false;
-                this.storageError = 'IndexedDB недоступна у цьому режимі браузера. Дані тимчасово зберігаються лише в localStorage.';
-                this.animals = lsItems;
-            }
-        },
-        handleToggleFavorite({ id, isFavorite }) {
-            if (isFavorite) {
-                if (!this.favoriteIds.includes(id)) {
-                    this.favoriteIds = [...this.favoriteIds, id];
-                }
-            } else {
-                this.favoriteIds = this.favoriteIds.filter(favId => favId !== id);
-            }
-        },
-        // Завантажує випадкове фото собаки з Dog CEO API та зберігає запис у сховищах
-        async loadData() {
-            this.isLoading = true;
-            this.isApiError = false;
-            this.apiStatus = 'Завантаження фото собаки з API...';
-
-            try {
-                const response = await fetch(DOG_API_URL);
-
-                if (!response.ok) {
-                    throw new Error(`Помилка HTTP: статус ${response.status}`);
-                }
-
-                const data = await response.json();
-
-                if (data.status !== 'success') {
-                    throw new Error('Сервіс Dog CEO повернув статус помилки');
-                }
-
-                const breedName = this.extractBreedFromUrl(data.message);
-                const formattedBreed = breedName.charAt(0).toUpperCase() + breedName.slice(1);
-                const randomAge = Math.floor(Math.random() * 10) + 1;
-
-                const apiDogCard = {
-                    id: 'api-dog',
-                    name: formattedBreed,
-                    species: 'Собака',
-                    ageYears: randomAge,
-                    badgeText: 'Середній',
-                    badgeClass: 'card__badge--medium',
-                    photoUrl: data.message,
-                    notes: `Випадковий собака з каталогу порід (статус API: ${data.status}).`
-                };
-
-                if (this.isIdbAvailable) {
-                    await updateItem(apiDogCard);
-                    this.animals = await getAllItems();
-                } else {
-                    const idx = this.animals.findIndex(item => item.id === 'api-dog');
-                    if (idx !== -1) {
-                        this.animals.splice(idx, 1, apiDogCard);
-                    } else {
-                        this.animals.push(apiDogCard);
-                    }
-                }
-
-                saveToLocalStorage(this.animals);
-                this.apiStatus = '';
-            } catch (error) {
-                console.error('Помилка під час запиту до Dog CEO API:', error);
-                this.isApiError = true;
-                this.apiStatus = 'Не вдалося завантажити дані з сервера. Перевірте підключення до інтернету та спробуйте ще раз.';
-            } finally {
-                this.isLoading = false;
-            }
-        },
-        validateAge() {
-            const ageInputEl = this.$refs.ageInput;
-            const ageValue = Number(this.newPet.ageYears);
-
-            if (this.newPet.ageYears === '' || this.newPet.ageYears === null) {
-                ageInputEl.setCustomValidity('');
-                this.ageError = '';
-            } else if (ageValue < 0) {
-                const message = 'Вік тварини не може бути від’ємним.';
-                ageInputEl.setCustomValidity(message);
-                this.ageError = message;
-            } else if (ageValue > 50) {
-                const message = 'Вік тварини не може перевищувати 50 років.';
-                ageInputEl.setCustomValidity(message);
-                this.ageError = message;
-            } else {
-                ageInputEl.setCustomValidity('');
-                this.ageError = '';
-            }
-        },
-        // Додає нову тварину з URL-фото в IndexedDB та localStorage і оновлює список
-        async handleAddPet() {
-            const ageValue = Number(this.newPet.ageYears);
-            const resolvedPhotoUrl = this.newPet.photoUrl || this.getDefaultImageBySpecies(this.newPet.species);
-
-            const createdPet = {
-                id: Date.now(),
-                name: this.newPet.name,
-                species: this.newPet.species,
-                ageYears: ageValue,
-                badgeText: this.newPet.size,
-                badgeClass: this.getBadgeClassBySize(this.newPet.size),
-                photoUrl: resolvedPhotoUrl,
-                notes: this.newPet.notes
-            };
-
-            try {
-                if (this.isIdbAvailable) {
-                    await addItem(createdPet);
-                    this.animals = await getAllItems();
-                } else {
-                    this.animals.push(createdPet);
-                }
-                saveToLocalStorage(this.animals);
-            } catch (error) {
-                console.error('Помилка додавання тварини до сховища:', error);
-                this.storageError = 'Не вдалося зберегти новий запис у базу даних.';
-            }
-
-            this.selectedSpecies = 'all';
-            this.selectedSize = 'all';
-            this.newPet = {
-                name: '',
-                species: '',
-                size: '',
-                ageYears: '',
-                photoUrl: '',
-                notes: ''
-            };
-            this.ageError = '';
-        },
-        // Видаляє запис про тварину за id із IndexedDB та localStorage і оновлює інтерфейс
-        async handleDeletePet(petId) {
-            try {
-                if (this.isIdbAvailable) {
-                    await deleteItem(petId);
-                    this.animals = await getAllItems();
-                } else {
-                    this.animals = this.animals.filter(pet => pet.id !== petId);
-                }
-
-                this.favoriteIds = this.favoriteIds.filter(favId => favId !== petId);
-                saveToLocalStorage(this.animals);
-            } catch (error) {
-                console.error('Помилка видалення запису зі сховища:', error);
-                this.storageError = 'Не вдалося видалити запис із бази даних.';
-            }
-        }
-    },
-    async mounted() {
-        await this.initStorage();
-        this.initAquarium();
-    },
-    beforeUnmount() {
-        this.stopAnimationLoop();
-        if (this.aquariumObserver) {
-            this.aquariumObserver.disconnect();
-        }
-        if (this.handleVisibilityChange) {
-            document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        if (aquariumState.foodPellet.ttl <= 0) {
+            aquariumState.foodPellet = null;
         }
     }
-}).mount('#app');
+
+    for (const fish of aquariumState.fishList) {
+        if (aquariumState.foodPellet) {
+            const dx = aquariumState.foodPellet.x - fish.x;
+            if (Math.abs(dx) > 6) {
+                fish.direction = dx > 0 ? 1 : -1;
+            }
+            fish.x += fish.speed * 1.45 * fish.direction;
+            fish.baseY += (aquariumState.foodPellet.y - fish.baseY) * 0.025;
+        } else {
+            fish.x += fish.speed * fish.direction;
+        }
+
+        if (fish.x > width - 35) {
+            fish.x = width - 35;
+            fish.direction = -1;
+        } else if (fish.x < 35) {
+            fish.x = 35;
+            fish.direction = 1;
+        }
+
+        fish.y = fish.baseY + Math.sin(fish.x * fish.frequency + fish.phase) * fish.amplitude;
+        fish.tailPhase += 0.22;
+
+        drawFish(ctx, fish);
+    }
+}
+
+function stopAquariumAnimation(statusText = 'На паузі') {
+    if (aquariumState.animationFrameId !== null) {
+        cancelAnimationFrame(aquariumState.animationFrameId);
+        aquariumState.animationFrameId = null;
+    }
+    if (aquariumState.observer) {
+        aquariumState.observer.disconnect();
+        aquariumState.observer = null;
+    }
+    aquariumState.isAnimating = false;
+    aquariumState.statusText = statusText;
+}
+
+function initAquarium() {
+    const canvas = document.getElementById('aquarium-canvas');
+    const statusEl = document.getElementById('aquarium-status');
+    const toggleBtn = document.getElementById('toggle-aquarium-btn');
+    if (!canvas) return;
+
+    if (aquariumState.bubbles.length === 0) {
+        aquariumState.bubbles = Array.from({ length: 14 }, () => ({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            radius: 2 + Math.random() * 3.5,
+            speedY: 0.4 + Math.random() * 0.7
+        }));
+    }
+
+    syncFishWithCatalog(canvas);
+
+    const updateControlsUI = () => {
+        if (statusEl) statusEl.textContent = aquariumState.statusText;
+        if (toggleBtn) toggleBtn.textContent = aquariumState.isAnimating ? 'Пауза' : 'Старт';
+    };
+
+    const startLoop = () => {
+        if (aquariumState.animationFrameId !== null) return;
+        aquariumState.isAnimating = true;
+        aquariumState.statusText = 'Анімація активна';
+        updateControlsUI();
+
+        const step = () => {
+            if (!aquariumState.isAnimating || !document.body.contains(canvas)) {
+                aquariumState.animationFrameId = null;
+                return;
+            }
+            renderAquariumFrame(canvas);
+            aquariumState.animationFrameId = requestAnimationFrame(step);
+        };
+        aquariumState.animationFrameId = requestAnimationFrame(step);
+    };
+
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+            if (aquariumState.isAnimating) {
+                aquariumState.isManualPause = true;
+                stopAquariumAnimation('Пауза (користувач)');
+                updateControlsUI();
+            } else {
+                aquariumState.isManualPause = false;
+                startLoop();
+            }
+        });
+    }
+
+    canvas.addEventListener('click', (event) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+
+        aquariumState.foodPellet = {
+            x: (event.clientX - rect.left) * scaleX,
+            y: (event.clientY - rect.top) * scaleY,
+            ttl: 260
+        };
+
+        if (!aquariumState.isAnimating) {
+            renderAquariumFrame(canvas);
+        }
+    });
+
+    if ('IntersectionObserver' in window) {
+        aquariumState.observer = new IntersectionObserver((entries) => {
+            if (!entries[0].isIntersecting) {
+                stopAquariumAnimation('Пауза (поза екраном)');
+                updateControlsUI();
+            } else if (!aquariumState.isManualPause) {
+                startLoop();
+            }
+        }, { threshold: 0.1 });
+        aquariumState.observer.observe(canvas);
+    }
+
+    if (!aquariumState.isManualPause) {
+        startLoop();
+    } else {
+        renderAquariumFrame(canvas);
+        updateControlsUI();
+    }
+}
+
+// --- View-функції для маршрутів SPA (Кроки 5, 8, 9) ---
+
+// Маршрут "/" — головна сторінка зі списком усіх тварин, акваріумом, формою додавання та фільтром
+function renderCatalogView(container) {
+    container.innerHTML = '';
+
+    if (appState.storageError) {
+        const banner = document.createElement('div');
+        banner.className = 'storage-banner';
+        banner.textContent = appState.storageError;
+        container.append(banner);
+    }
+
+    // Блок Canvas-акваріума
+    const aquariumSection = document.createElement('section');
+    aquariumSection.className = 'aquarium-section';
+    aquariumSection.innerHTML = `
+        <div class="aquarium-section__header">
+            <div>
+                <h2 class="aquarium-section__title">Акваріум каталогу (Canvas)</h2>
+                <p class="aquarium-section__info">Рибок в акваріумі: <strong>${appState.animals.length}</strong></p>
+            </div>
+            <div class="aquarium-section__controls">
+                <span class="aquarium-section__status" id="aquarium-status">${aquariumState.statusText}</span>
+                <button type="button" id="toggle-aquarium-btn" class="filters__button">Пауза</button>
+            </div>
+        </div>
+        <canvas id="aquarium-canvas" class="aquarium-canvas" width="760" height="190"></canvas>
+        <p class="aquarium-section__hint">Клікніть по акваріуму, щоб кинути корм рибкам.</p>
+    `;
+    container.append(aquariumSection);
+
+    // Форма додавання нової тварини
+    const addSection = document.createElement('section');
+    addSection.className = 'filters';
+    addSection.innerHTML = `
+        <h2 class="filters__title">Додати тварину</h2>
+        <form class="filters__form" id="add-pet-form">
+            <div class="filters__group">
+                <label for="pet-name" class="filters__label">Назва / порода:</label>
+                <input type="text" id="pet-name" class="filters__input" placeholder="Наприклад, Сіамський кіт" required>
+            </div>
+            <div class="filters__group">
+                <label for="pet-species" class="filters__label">Вид:</label>
+                <select id="pet-species" class="filters__select" required>
+                    <option value="" disabled selected>Оберіть вид</option>
+                    <option value="Кіт">Кіт</option>
+                    <option value="Собака">Собака</option>
+                    <option value="Риба">Риба</option>
+                </select>
+            </div>
+            <div class="filters__group">
+                <label for="pet-size" class="filters__label">Розмір:</label>
+                <select id="pet-size" class="filters__select" required>
+                    <option value="" disabled selected>Оберіть розмір</option>
+                    <option value="Малий">Малий</option>
+                    <option value="Середній">Середній</option>
+                    <option value="Великий">Великий</option>
+                </select>
+            </div>
+            <div class="filters__group">
+                <label for="pet-age" class="filters__label">Вік (років):</label>
+                <input type="number" id="pet-age" class="filters__input" min="0" max="50" step="any" placeholder="0.5" required>
+            </div>
+            <div class="filters__group">
+                <label for="pet-photo" class="filters__label">URL фото:</label>
+                <input type="url" id="pet-photo" class="filters__input" placeholder="https://example.com/pet.jpg">
+            </div>
+            <div class="filters__group">
+                <label for="pet-notes" class="filters__label">Нотатки / опис:</label>
+                <input type="text" id="pet-notes" class="filters__input" placeholder="Короткий опис тварини..." required>
+            </div>
+            <button type="submit" class="filters__button">Додати до каталогу</button>
+        </form>
+    `;
+    container.append(addSection);
+
+    const addForm = addSection.querySelector('#add-pet-form');
+    addForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        await handleAddPet({
+            name: addForm.querySelector('#pet-name').value.trim(),
+            species: addForm.querySelector('#pet-species').value,
+            size: addForm.querySelector('#pet-size').value,
+            ageYears: addForm.querySelector('#pet-age').value,
+            photoUrl: addForm.querySelector('#pet-photo').value.trim(),
+            notes: addForm.querySelector('#pet-notes').value.trim()
+        });
+    });
+
+    // Секція списку тварин із фільтром розміру та кнопкою API
+    const filteredAnimals = appState.animals.filter(
+        pet => appState.selectedSize === 'all' || pet.badgeText === appState.selectedSize
+    );
+
+    const catalogSection = document.createElement('section');
+    catalogSection.className = 'animals-section';
+    catalogSection.innerHTML = `
+        <h2 class="animals-section__title">Усі тварини</h2>
+        <p id="pets-count">Кількість тварин у каталозі: ${filteredAnimals.length} (обраних: ${appState.favoriteIds.size})</p>
+        <div class="api-controls">
+            <select id="size-filter" class="filters__select" aria-label="Фільтр за розміром">
+                <option value="all" ${appState.selectedSize === 'all' ? 'selected' : ''}>Розмір: будь-який</option>
+                <option value="Малий" ${appState.selectedSize === 'Малий' ? 'selected' : ''}>Малий</option>
+                <option value="Середній" ${appState.selectedSize === 'Середній' ? 'selected' : ''}>Середній</option>
+                <option value="Великий" ${appState.selectedSize === 'Великий' ? 'selected' : ''}>Великий</option>
+            </select>
+            <button type="button" id="refresh-dog-btn" class="filters__button" ${appState.isLoading ? 'disabled' : ''}>
+                Завантажити фото собаки з API
+            </button>
+            <p class="api-status ${appState.isApiError ? 'api-status--error' : ''}">${appState.apiStatus}</p>
+        </div>
+        <div class="cards-grid" id="pets-list"></div>
+    `;
+    container.append(catalogSection);
+
+    catalogSection.querySelector('#size-filter').addEventListener('change', (event) => {
+        appState.selectedSize = event.target.value;
+        router();
+    });
+
+    catalogSection.querySelector('#refresh-dog-btn').addEventListener('click', () => {
+        loadDogFromApi();
+    });
+
+    // Повторне використання renderPets() з Практикуму №7
+    const listContainer = catalogSection.querySelector('#pets-list');
+    renderPets(filteredAnimals, listContainer);
+
+    initAquarium();
+}
+
+// Маршрут "/pets/:id" — сторінка деталей конкретної тварини з фото й нотатками
+function renderPetDetailsView(container, params) {
+    container.innerHTML = '';
+
+    const pet = appState.animals.find(item => String(item.id) === String(params.id));
+
+    if (!pet) {
+        renderNotFoundView(container, `/pets/${params.id}`);
+        return;
+    }
+
+    const isFav = appState.favoriteIds.has(pet.id);
+
+    const section = document.createElement('section');
+    section.className = 'pet-details';
+
+    const header = document.createElement('div');
+    header.className = 'view-header';
+    header.innerHTML = `
+        <h2 class="view-header__title">Картка тварини #${pet.id}</h2>
+        <a href="#/" class="spa-back-link" data-link>← До загального списку</a>
+    `;
+
+    const cardBody = document.createElement('div');
+    cardBody.className = 'pet-details__card';
+
+    const img = document.createElement('img');
+    img.className = 'pet-details__image';
+    img.src = pet.photoUrl;
+    img.alt = pet.name;
+    img.onerror = () => {
+        img.src = 'assets/img/images.jpg';
+    };
+
+    const info = document.createElement('div');
+    info.innerHTML = `
+        <span class="card__badge ${pet.badgeClass || 'card__badge--medium'}">${pet.badgeText || 'Середній'}</span>
+        <h3 class="pet-details__title">${pet.name}</h3>
+        <p class="pet-details__meta"><strong>Вид:</strong> <a href="#/species/${encodeURIComponent(pet.species)}" data-link>${pet.species}</a></p>
+        <p class="pet-details__meta"><strong>Вік:</strong> ${pet.ageYears ?? 1} р.</p>
+        <div class="pet-details__notes">
+            <strong>Нотатки щодо догляду:</strong>
+            <p>${pet.notes}</p>
+        </div>
+    `;
+
+    const actions = document.createElement('div');
+    actions.className = 'card__actions';
+    actions.style.justifyContent = 'flex-start';
+
+    const favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    favBtn.className = `card__favorite${isFav ? ' card__favorite--active' : ''}`;
+    favBtn.textContent = isFav ? '★ У списку обраного' : '☆ Додати в обране';
+    favBtn.addEventListener('click', () => {
+        if (appState.favoriteIds.has(pet.id)) {
+            appState.favoriteIds.delete(pet.id);
+        } else {
+            appState.favoriteIds.add(pet.id);
+        }
+        router();
+    });
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'card__delete-btn';
+    deleteBtn.textContent = 'Видалити запис';
+    deleteBtn.addEventListener('click', () => handleDeletePet(pet.id, true));
+
+    actions.append(favBtn, deleteBtn);
+    info.append(actions);
+    cardBody.append(img, info);
+    section.append(header, cardBody);
+    container.append(section);
+}
+
+// Маршрут "/species/:species" — фільтрація списку тварин за обраним видом
+function renderSpeciesView(container, params) {
+    container.innerHTML = '';
+
+    const speciesName = params.species;
+    const matchedPets = appState.animals.filter(
+        pet => pet.species.toLowerCase() === speciesName.toLowerCase()
+    );
+
+    const header = document.createElement('div');
+    header.className = 'view-header';
+    header.innerHTML = `
+        <div>
+            <h2 class="view-header__title">Фільтр за видом: ${speciesName}</h2>
+            <p class="aquarium-section__info">Знайдено записів: <strong>${matchedPets.length}</strong></p>
+        </div>
+        <a href="#/" class="spa-back-link" data-link>← Усі тварини</a>
+    `;
+
+    const listSection = document.createElement('section');
+    listSection.className = 'animals-section';
+
+    const listContainer = document.createElement('div');
+    listContainer.className = 'cards-grid';
+    listContainer.id = 'species-pets-list';
+
+    // Повторне використання renderPets() для відфільтрованого списку
+    renderPets(matchedPets, listContainer);
+
+    listSection.append(listContainer);
+    container.append(header, listSection);
+}
+
+// Сторінка 404 для неіснуючого маршруту (коли matchRoute() повертає null)
+function renderNotFoundView(container, invalidPath) {
+    container.innerHTML = `
+        <section class="not-found-box">
+            <p class="not-found-box__code">404</p>
+            <h2>Сторінку не знайдено</h2>
+            <p>Маршрут <code>${invalidPath}</code> не існує у цьому застосунку.</p>
+            <a href="#/" class="spa-back-link" data-link>Повернутися на головну</a>
+        </section>
+    `;
+}
+
+// --- Таблиця маршрутів та клієнтський роутер SPA (Кроки 3, 4, 6, 7) ---
+
+// Таблиця маршрутів варіанта №12: головна сторінка, деталі тварини за id та фільтр за видом
+const routes = [
+    { pattern: '/', view: renderCatalogView },
+    { pattern: '/pets/:id', view: renderPetDetailsView },
+    { pattern: '/species/:species', view: renderSpeciesView }
+];
+
+// Зіставляє поточний шлях із патернами таблиці routes і витягує параметри (:id, :species)
+function matchRoute(path) {
+    const cleanPath = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+
+    for (const route of routes) {
+        const paramNames = [];
+        const regexPattern = route.pattern.replace(/:([a-zA-Z0-9_]+)/g, (_, paramName) => {
+            paramNames.push(paramName);
+            return '([^/]+)';
+        });
+
+        const regex = new RegExp(`^${regexPattern}$`);
+        const match = cleanPath.match(regex);
+
+        if (match) {
+            const params = {};
+            paramNames.forEach((name, index) => {
+                params[name] = decodeURIComponent(match[index + 1]);
+            });
+            return { route, params };
+        }
+    }
+
+    return null;
+}
+
+function getCurrentPath() {
+    const hash = window.location.hash;
+    if (!hash || hash === '#' || hash === '#/') {
+        return '/';
+    }
+    const rawPath = hash.startsWith('#') ? hash.slice(1) : hash;
+    const normalized = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    try {
+        return decodeURIComponent(normalized);
+    } catch {
+        return normalized;
+    }
+}
+
+function navigate(path) {
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    if (getCurrentPath() === normalizedPath) {
+        router();
+        return;
+    }
+    window.location.hash = `#${normalizedPath}`;
+}
+
+function updateActiveNavLinks(currentPath) {
+    const navLinks = document.querySelectorAll('.site-nav__link[data-link]');
+    navLinks.forEach((link) => {
+        const href = link.getAttribute('href') || '#/';
+        const linkPath = href.startsWith('#') ? href.slice(1) : href;
+        link.classList.toggle('site-nav__link--active', linkPath === currentPath);
+    });
+}
+
+// Головна функція роутера: зупиняє фоновий Canvas, знаходить маршрут і рендерить view у <main id="app">
+function router() {
+    const appContainer = document.getElementById('app');
+    if (!appContainer) return;
+
+    stopAquariumAnimation(aquariumState.statusText);
+
+    const currentPath = getCurrentPath();
+    updateActiveNavLinks(currentPath);
+
+    const matched = matchRoute(currentPath);
+    if (!matched) {
+        renderNotFoundView(appContainer, currentPath);
+        return;
+    }
+
+    matched.route.view(appContainer, matched.params);
+}
+
+// Перехоплення кліків за внутрішніми посиланнями [data-link] без перезавантаження сторінки
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[data-link]');
+    if (!link) return;
+
+    event.preventDefault();
+    const href = link.getAttribute('href') || '#/';
+    const targetPath = href.startsWith('#') ? href.slice(1) : href;
+    navigate(targetPath || '/');
+});
+
+// Обробка змін хешу та кнопок навігації браузера «Назад» / «Вперед»
+window.addEventListener('hashchange', router);
+
+// Ініціалізація сховища даних та перший запуск роутера після завантаження DOM
+document.addEventListener('DOMContentLoaded', async () => {
+    await initStorage();
+    if (!window.location.hash) {
+        window.location.hash = '#/';
+    } else {
+        router();
+    }
+});
