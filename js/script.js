@@ -1,7 +1,8 @@
-﻿// Обрано hash-based маршрутизацію (location.hash + подія hashchange) без фреймворків:
-// це дає змогу перемикати маршрути SPA та оновлювати сторінку (F5) на будь-якому шляху без помилки 404.
+﻿// Клієнтська частина SPA із локальними ендпоінтами Node.js (/api/pets та /api/pets/random),
+// збереженням у IndexedDB/localStorage та анімацією на HTML5 Canvas.
 
-const DOG_API_URL = 'https://dog.ceo/api/breeds/image/random';
+const PETS_API_URL = '/api/pets';
+const RANDOM_PET_API_URL = '/api/pets/random';
 const LS_PETS_KEY = 'pets_catalog_v1';
 const LS_MIGRATED_KEY = 'pets_migrated_to_idb_v1';
 
@@ -75,7 +76,6 @@ const DEFAULT_ANIMALS = [
     }
 ];
 
-// Глобальний стан застосунку
 const appState = {
     animals: [],
     favoriteIds: new Set(),
@@ -87,7 +87,6 @@ const appState = {
     isLoading: false
 };
 
-// Стан Canvas-акваріума (Практикум №12)
 const aquariumState = {
     animationFrameId: null,
     isAnimating: true,
@@ -99,7 +98,7 @@ const aquariumState = {
     observer: null
 };
 
-// --- Робота з localStorage (Практикум №11) ---
+// --- Робота з localStorage ---
 
 function saveToLocalStorage(items) {
     try {
@@ -121,7 +120,7 @@ function loadFromLocalStorage() {
     }
 }
 
-// --- Робота з IndexedDB (Практикум №11) ---
+// --- Робота з IndexedDB ---
 
 function openDB() {
     return new Promise((resolve, reject) => {
@@ -197,10 +196,27 @@ async function deleteItem(id) {
     });
 }
 
+// Завантажує початковий каталог із локального Node.js ендпоінта GET /api/pets із резервним переходом на DEFAULT_ANIMALS
+async function fetchInitialPetsFromServer() {
+    try {
+        const response = await fetch(PETS_API_URL);
+        if (!response.ok) {
+            throw new Error(`Помилка HTTP: статус ${response.status}`);
+        }
+        const data = await response.json();
+        if (Array.isArray(data) && data.length > 0) {
+            return data;
+        }
+    } catch (error) {
+        console.warn('Локальний API /api/pets недоступний під час ініціалізації, використано резервний список:', error);
+    }
+    return [...DEFAULT_ANIMALS];
+}
+
 async function initStorage() {
     let lsItems = loadFromLocalStorage();
     if (!lsItems) {
-        lsItems = [...DEFAULT_ANIMALS];
+        lsItems = await fetchInitialPetsFromServer();
         saveToLocalStorage(lsItems);
     }
 
@@ -228,12 +244,6 @@ async function initStorage() {
 
 // --- Допоміжні функції домену ---
 
-function extractBreedFromUrl(imageUrl) {
-    const parts = imageUrl.split('/breeds/');
-    if (parts.length < 2) return 'Випадкова порода';
-    return parts[1].split('/')[0].replaceAll('-', ' ');
-}
-
 function getDefaultImageBySpecies(species) {
     if (species === 'Кіт') return 'assets/img/images.jpg';
     if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
@@ -246,7 +256,7 @@ function getBadgeClassBySize(size) {
     return 'card__badge--medium';
 }
 
-// --- Повторно використовувані функції рендеру карток (Практикум №7) ---
+// --- Функції рендеру карток ---
 
 function createPetCardElement(animal) {
     const isFav = appState.favoriteIds.has(animal.id);
@@ -291,7 +301,6 @@ function createPetCardElement(animal) {
     const actions = document.createElement('div');
     actions.className = 'card__actions';
 
-    // Посилання SPA на сторінку деталей /pets/:id
     const detailsLink = document.createElement('a');
     detailsLink.href = `#/pets/${encodeURIComponent(animal.id)}`;
     detailsLink.className = 'card__details-link';
@@ -323,7 +332,6 @@ function createPetCardElement(animal) {
     return article;
 }
 
-// Спільна функція рендеру списку карток у переданий контейнер (використовується у маршрутах "/" та "/species/:species")
 function renderPets(animalArray, container) {
     if (!container) return;
     container.innerHTML = '';
@@ -340,7 +348,7 @@ function renderPets(animalArray, container) {
     }
 }
 
-// --- CRUD-операції та запит до Dog CEO API ---
+// --- CRUD-операції та запит до локального сервера Node.js (/api/pets/random) ---
 
 async function handleAddPet(newPetData) {
     const resolvedPhotoUrl = newPetData.photoUrl || getDefaultImageBySpecies(newPetData.species);
@@ -396,63 +404,58 @@ async function handleDeletePet(petId, redirectToHome = false) {
     }
 }
 
-async function loadDogFromApi() {
+// Завантажує випадкову тварину з локального ендпоінта GET /api/pets/random (патерн async/await + response.ok + try/catch)
+async function loadRandomPetFromApi() {
     appState.isLoading = true;
     appState.isApiError = false;
-    appState.apiStatus = 'Завантаження фото собаки з API...';
+    appState.apiStatus = 'Завантаження випадкової тварини з локального сервера...';
     router();
 
     try {
-        const response = await fetch(DOG_API_URL);
+        const response = await fetch(RANDOM_PET_API_URL);
+
         if (!response.ok) {
             throw new Error(`Помилка HTTP: статус ${response.status}`);
         }
 
-        const data = await response.json();
-        if (data.status !== 'success') {
-            throw new Error('Сервіс Dog CEO повернув статус помилки');
-        }
+        const randomPet = await response.json();
 
-        const breedName = extractBreedFromUrl(data.message);
-        const formattedBreed = breedName.charAt(0).toUpperCase() + breedName.slice(1);
-        const randomAge = Math.floor(Math.random() * 10) + 1;
-
-        const apiDogCard = {
-            id: 'api-dog',
-            name: formattedBreed,
-            species: 'Собака',
-            ageYears: randomAge,
-            badgeText: 'Середній',
-            badgeClass: 'card__badge--medium',
-            photoUrl: data.message,
-            notes: `Випадковий собака з каталогу порід (статус API: ${data.status}).`
+        const apiPetCard = {
+            id: 'api-random-pet',
+            name: randomPet.name,
+            species: randomPet.species,
+            ageYears: randomPet.ageYears ?? 1,
+            badgeText: randomPet.badgeText || 'Середній',
+            badgeClass: randomPet.badgeClass || getBadgeClassBySize(randomPet.badgeText),
+            photoUrl: randomPet.photoUrl || getDefaultImageBySpecies(randomPet.species),
+            notes: `${randomPet.notes} (Отримано з локального API /api/pets/random).`
         };
 
         if (appState.isIdbAvailable) {
-            await updateItem(apiDogCard);
+            await updateItem(apiPetCard);
             appState.animals = await getAllItems();
         } else {
-            const idx = appState.animals.findIndex(item => item.id === 'api-dog');
+            const idx = appState.animals.findIndex(item => item.id === 'api-random-pet');
             if (idx !== -1) {
-                appState.animals.splice(idx, 1, apiDogCard);
+                appState.animals.splice(idx, 1, apiPetCard);
             } else {
-                appState.animals.push(apiDogCard);
+                appState.animals.push(apiPetCard);
             }
         }
 
         saveToLocalStorage(appState.animals);
         appState.apiStatus = '';
     } catch (error) {
-        console.error('Помилка запиту до Dog CEO API:', error);
+        console.error('Помилка запиту до /api/pets/random:', error);
         appState.isApiError = true;
-        appState.apiStatus = 'Не вдалося завантажити дані з сервера. Перевірте підключення до інтернету.';
+        appState.apiStatus = 'Не вдалося отримати дані з локального сервера. Перевірте, чи запущено node server.js.';
     } finally {
         appState.isLoading = false;
         router();
     }
 }
 
-// --- Логіка Canvas-акваріума (Практикум №12) ---
+// --- Логіка Canvas-акваріума ---
 
 function getFishColorBySpecies(species) {
     if (species === 'Риба') return '#ff8c00';
@@ -703,9 +706,8 @@ function initAquarium() {
     }
 }
 
-// --- View-функції для маршрутів SPA (Кроки 5, 8, 9) ---
+// --- View-функції для маршрутів SPA ---
 
-// Маршрут "/" — головна сторінка зі списком усіх тварин, акваріумом, формою додавання та фільтром
 function renderCatalogView(container) {
     container.innerHTML = '';
 
@@ -716,7 +718,6 @@ function renderCatalogView(container) {
         container.append(banner);
     }
 
-    // Блок Canvas-акваріума
     const aquariumSection = document.createElement('section');
     aquariumSection.className = 'aquarium-section';
     aquariumSection.innerHTML = `
@@ -735,7 +736,6 @@ function renderCatalogView(container) {
     `;
     container.append(aquariumSection);
 
-    // Форма додавання нової тварини
     const addSection = document.createElement('section');
     addSection.className = 'filters';
     addSection.innerHTML = `
@@ -793,7 +793,6 @@ function renderCatalogView(container) {
         });
     });
 
-    // Секція списку тварин із фільтром розміру та кнопкою API
     const filteredAnimals = appState.animals.filter(
         pet => appState.selectedSize === 'all' || pet.badgeText === appState.selectedSize
     );
@@ -810,8 +809,8 @@ function renderCatalogView(container) {
                 <option value="Середній" ${appState.selectedSize === 'Середній' ? 'selected' : ''}>Середній</option>
                 <option value="Великий" ${appState.selectedSize === 'Великий' ? 'selected' : ''}>Великий</option>
             </select>
-            <button type="button" id="refresh-dog-btn" class="filters__button" ${appState.isLoading ? 'disabled' : ''}>
-                Завантажити фото собаки з API
+            <button type="button" id="refresh-random-pet-btn" class="filters__button" ${appState.isLoading ? 'disabled' : ''}>
+                Завантажити випадкову тварину з API
             </button>
             <p class="api-status ${appState.isApiError ? 'api-status--error' : ''}">${appState.apiStatus}</p>
         </div>
@@ -824,18 +823,16 @@ function renderCatalogView(container) {
         router();
     });
 
-    catalogSection.querySelector('#refresh-dog-btn').addEventListener('click', () => {
-        loadDogFromApi();
+    catalogSection.querySelector('#refresh-random-pet-btn').addEventListener('click', () => {
+        loadRandomPetFromApi();
     });
 
-    // Повторне використання renderPets() з Практикуму №7
     const listContainer = catalogSection.querySelector('#pets-list');
     renderPets(filteredAnimals, listContainer);
 
     initAquarium();
 }
 
-// Маршрут "/pets/:id" — сторінка деталей конкретної тварини з фото й нотатками
 function renderPetDetailsView(container, params) {
     container.innerHTML = '';
 
@@ -911,7 +908,6 @@ function renderPetDetailsView(container, params) {
     container.append(section);
 }
 
-// Маршрут "/species/:species" — фільтрація списку тварин за обраним видом
 function renderSpeciesView(container, params) {
     container.innerHTML = '';
 
@@ -937,14 +933,12 @@ function renderSpeciesView(container, params) {
     listContainer.className = 'cards-grid';
     listContainer.id = 'species-pets-list';
 
-    // Повторне використання renderPets() для відфільтрованого списку
     renderPets(matchedPets, listContainer);
 
     listSection.append(listContainer);
     container.append(header, listSection);
 }
 
-// Сторінка 404 для неіснуючого маршруту (коли matchRoute() повертає null)
 function renderNotFoundView(container, invalidPath) {
     container.innerHTML = `
         <section class="not-found-box">
@@ -956,16 +950,15 @@ function renderNotFoundView(container, invalidPath) {
     `;
 }
 
-// --- Таблиця маршрутів та клієнтський роутер SPA (Кроки 3, 4, 6, 7) ---
+// --- Таблиця маршрутів та клієнтський роутер SPA ---
 
-// Таблиця маршрутів варіанта №12: головна сторінка, деталі тварини за id та фільтр за видом
+// Таблиця маршрутів варіанта №12
 const routes = [
     { pattern: '/', view: renderCatalogView },
     { pattern: '/pets/:id', view: renderPetDetailsView },
     { pattern: '/species/:species', view: renderSpeciesView }
 ];
 
-// Зіставляє поточний шлях із патернами таблиці routes і витягує параметри (:id, :species)
 function matchRoute(path) {
     const cleanPath = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 
@@ -1023,7 +1016,6 @@ function updateActiveNavLinks(currentPath) {
     });
 }
 
-// Головна функція роутера: зупиняє фоновий Canvas, знаходить маршрут і рендерить view у <main id="app">
 function router() {
     const appContainer = document.getElementById('app');
     if (!appContainer) return;
@@ -1042,7 +1034,6 @@ function router() {
     matched.route.view(appContainer, matched.params);
 }
 
-// Перехоплення кліків за внутрішніми посиланнями [data-link] без перезавантаження сторінки
 document.addEventListener('click', (event) => {
     const link = event.target.closest('a[data-link]');
     if (!link) return;
@@ -1053,10 +1044,8 @@ document.addEventListener('click', (event) => {
     navigate(targetPath || '/');
 });
 
-// Обробка змін хешу та кнопок навігації браузера «Назад» / «Вперед»
 window.addEventListener('hashchange', router);
 
-// Ініціалізація сховища даних та перший запуск роутера після завантаження DOM
 document.addEventListener('DOMContentLoaded', async () => {
     await initStorage();
     if (!window.location.hash) {

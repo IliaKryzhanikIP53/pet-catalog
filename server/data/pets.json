@@ -1,0 +1,82 @@
+[
+  {
+    "id": 1,
+    "name": "Британська короткошерста",
+    "species": "Кіт",
+    "ageYears": 3,
+    "badgeText": "Середній",
+    "badgeClass": "card__badge--medium",
+    "photoUrl": "assets/img/images.jpg",
+    "notes": "Спокійна та лагідна порода котів із густою шерстю для затишного дому."
+  },
+  {
+    "id": 2,
+    "name": "Мейн-кун",
+    "species": "Кіт",
+    "ageYears": 1,
+    "badgeText": "Великий",
+    "badgeClass": "card__badge--large",
+    "photoUrl": "assets/img/big%20cat.jpg",
+    "notes": "Велика, пухнаста та товариська порода домашніх котів із грайливим характером."
+  },
+  {
+    "id": 3,
+    "name": "Золотистий ретривер",
+    "species": "Собака",
+    "ageYears": 5,
+    "badgeText": "Великий",
+    "badgeClass": "card__badge--large",
+    "photoUrl": "assets/img/gold%20ret.jpg",
+    "notes": "Активний, відданий та розумний сімейний собака, що обожнює прогулянки."
+  },
+  {
+    "id": 4,
+    "name": "Французький бульдог",
+    "species": "Собака",
+    "ageYears": 0.5,
+    "badgeText": "Середній",
+    "badgeClass": "card__badge--medium",
+    "photoUrl": "assets/img/french.jpg",
+    "notes": "Компактний собака з веселим характером, що ідеально підходить для квартири."
+  },
+  {
+    "id": 5,
+    "name": "Золота рибка",
+    "species": "Риба",
+    "ageYears": 2,
+    "badgeText": "Малий",
+    "badgeClass": "card__badge--small",
+    "photoUrl": "assets/img/Goldfish.jpg",
+    "notes": "Класична холодноводна рибка, яка потребує просторого акваріума та фільтрації."
+  },
+  {
+    "id": 6,
+    "name": "Рибка-півник",
+    "species": "Риба",
+    "ageYears": 0.25,
+    "badgeText": "Малий",
+    "badgeClass": "card__badge--small",
+    "photoUrl": "assets/img/cock.jpg",
+    "notes": "Яскрава тропічна бійцівська рибка з великими плавниками та легким доглядом."
+  },
+  {
+    "id": 7,
+    "name": "Шотландський висловухий",
+    "species": "Кіт",
+    "ageYears": 2,
+    "badgeText": "Середній",
+    "badgeClass": "card__badge--medium",
+    "photoUrl": "assets/img/images.jpg",
+    "notes": "Домашній улюбленець із характерними загнутими вушками та врівноваженим темпераментом."
+  },
+  {
+    "id": 8,
+    "name": "Вуалехвіст",
+    "species": "Риба",
+    "ageYears": 1.5,
+    "badgeText": "Малий",
+    "badgeClass": "card__badge--small",
+    "photoUrl": "assets/img/Goldfish.jpg",
+    "notes": "Декоративна акваріумна рибка з розкішним роздвоєним хвостовим плавником."
+  }
+]
