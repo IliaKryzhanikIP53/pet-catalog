@@ -1,5 +1,5 @@
 ﻿// Клієнтська частина SPA із локальними ендпоінтами Node.js (/api/pets та /api/pets/random),
-// збереженням у IndexedDB/localStorage та анімацією на HTML5 Canvas.
+// валідацією URL зображень, захистом від XSS та збереженням у IndexedDB/localStorage.
 
 const PETS_API_URL = '/api/pets';
 const RANDOM_PET_API_URL = '/api/pets/random';
@@ -9,6 +9,8 @@ const LS_MIGRATED_KEY = 'pets_migrated_to_idb_v1';
 const DB_NAME = 'PetCatalogDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'pets';
+
+const IMAGE_EXT_REGEX = /\.(jpg|jpeg|png|gif|webp|avif|svg)(\?.*)?$/i;
 
 const DEFAULT_ANIMALS = [
     {
@@ -98,11 +100,69 @@ const aquariumState = {
     observer: null
 };
 
+// --- Безпека: екранування HTML та валідація URL зображень ---
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getDefaultImageBySpecies(species) {
+    if (species === 'Кіт') return 'assets/img/images.jpg';
+    if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
+    return 'assets/img/Goldfish.jpg';
+}
+
+function getBadgeClassBySize(size) {
+    if (size === 'Малий') return 'card__badge--small';
+    if (size === 'Великий') return 'card__badge--large';
+    return 'card__badge--medium';
+}
+
+// Перевіряє, чи є рядок безпечним URL зображення (локальний шлях assets/img/* або http(s) із розширенням картинки)
+function isValidImageUrl(rawUrl) {
+    if (typeof rawUrl !== 'string') return false;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+
+    if (trimmed.startsWith('assets/img/') && !trimmed.includes('..')) {
+        return IMAGE_EXT_REGEX.test(trimmed);
+    }
+
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+            return false;
+        }
+        return IMAGE_EXT_REGEX.test(parsed.pathname + parsed.search);
+    } catch {
+        return false;
+    }
+}
+
+function sanitizePhotoUrl(rawUrl, species) {
+    return isValidImageUrl(rawUrl) ? rawUrl.trim() : getDefaultImageBySpecies(species);
+}
+
+function sanitizePetRecord(pet) {
+    const species = typeof pet?.species === 'string' ? pet.species : 'Кіт';
+    return {
+        ...pet,
+        species,
+        photoUrl: sanitizePhotoUrl(pet?.photoUrl, species)
+    };
+}
+
 // --- Робота з localStorage ---
 
 function saveToLocalStorage(items) {
     try {
-        localStorage.setItem(LS_PETS_KEY, JSON.stringify(items));
+        const sanitizedItems = items.map(sanitizePetRecord);
+        localStorage.setItem(LS_PETS_KEY, JSON.stringify(sanitizedItems));
     } catch (error) {
         console.error('Помилка запису в localStorage:', error);
     }
@@ -113,7 +173,7 @@ function loadFromLocalStorage() {
         const raw = localStorage.getItem(LS_PETS_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
-        return Array.isArray(parsed) ? parsed : null;
+        return Array.isArray(parsed) ? parsed.map(sanitizePetRecord) : null;
     } catch (error) {
         console.error('Помилка читання або розбору JSON із localStorage:', error);
         return null;
@@ -149,7 +209,7 @@ async function addItem(item) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
-        const request = store.add(item);
+        const request = store.add(sanitizePetRecord(item));
 
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -162,7 +222,7 @@ async function updateItem(item) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
         const store = tx.objectStore(STORE_NAME);
-        const request = store.put(item);
+        const request = store.put(sanitizePetRecord(item));
 
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -177,7 +237,7 @@ async function getAllItems() {
         const store = tx.objectStore(STORE_NAME);
         const request = store.getAll();
 
-        request.onsuccess = () => resolve(request.result || []);
+        request.onsuccess = () => resolve((request.result || []).map(sanitizePetRecord));
         request.onerror = () => reject(request.error);
         tx.oncomplete = () => db.close();
     });
@@ -196,7 +256,6 @@ async function deleteItem(id) {
     });
 }
 
-// Завантажує початковий каталог із локального Node.js ендпоінта GET /api/pets із резервним переходом на DEFAULT_ANIMALS
 async function fetchInitialPetsFromServer() {
     try {
         const response = await fetch(PETS_API_URL);
@@ -205,12 +264,12 @@ async function fetchInitialPetsFromServer() {
         }
         const data = await response.json();
         if (Array.isArray(data) && data.length > 0) {
-            return data;
+            return data.map(sanitizePetRecord);
         }
     } catch (error) {
         console.warn('Локальний API /api/pets недоступний під час ініціалізації, використано резервний список:', error);
     }
-    return [...DEFAULT_ANIMALS];
+    return DEFAULT_ANIMALS.map(sanitizePetRecord);
 }
 
 async function initStorage() {
@@ -242,25 +301,12 @@ async function initStorage() {
     }
 }
 
-// --- Допоміжні функції домену ---
-
-function getDefaultImageBySpecies(species) {
-    if (species === 'Кіт') return 'assets/img/images.jpg';
-    if (species === 'Собака') return 'assets/img/gold%20ret.jpg';
-    return 'assets/img/Goldfish.jpg';
-}
-
-function getBadgeClassBySize(size) {
-    if (size === 'Малий') return 'card__badge--small';
-    if (size === 'Великий') return 'card__badge--large';
-    return 'card__badge--medium';
-}
-
 // --- Функції рендеру карток ---
 
 function createPetCardElement(animal) {
     const isFav = appState.favoriteIds.has(animal.id);
     const ageCategoryClass = Number(animal.ageYears) < 2 ? 'young' : 'adult';
+    const safePhotoUrl = sanitizePhotoUrl(animal.photoUrl, animal.species);
 
     const article = document.createElement('article');
     article.className = `card ${ageCategoryClass}${isFav ? ' card--favorite' : ''}`;
@@ -275,10 +321,10 @@ function createPetCardElement(animal) {
 
     const img = document.createElement('img');
     img.className = 'card__image';
-    img.src = animal.photoUrl;
+    img.src = safePhotoUrl;
     img.alt = animal.name;
     img.onerror = () => {
-        img.src = 'assets/img/images.jpg';
+        img.src = getDefaultImageBySpecies(animal.species);
     };
     imageBox.append(img);
 
@@ -351,7 +397,13 @@ function renderPets(animalArray, container) {
 // --- CRUD-операції та запит до локального сервера Node.js (/api/pets/random) ---
 
 async function handleAddPet(newPetData) {
-    const resolvedPhotoUrl = newPetData.photoUrl || getDefaultImageBySpecies(newPetData.species);
+    const rawPhoto = newPetData.photoUrl.trim();
+    const hasInvalidPhoto = rawPhoto !== '' && !isValidImageUrl(rawPhoto);
+    const resolvedPhotoUrl = sanitizePhotoUrl(rawPhoto, newPetData.species);
+
+    appState.storageError = hasInvalidPhoto
+        ? 'Вказаний photoUrl не є коректним URL зображення — використано стандартне фото для цього виду.'
+        : '';
 
     const createdPet = {
         id: Date.now(),
@@ -404,7 +456,6 @@ async function handleDeletePet(petId, redirectToHome = false) {
     }
 }
 
-// Завантажує випадкову тварину з локального ендпоінта GET /api/pets/random (патерн async/await + response.ok + try/catch)
 async function loadRandomPetFromApi() {
     appState.isLoading = true;
     appState.isApiError = false;
@@ -427,7 +478,7 @@ async function loadRandomPetFromApi() {
             ageYears: randomPet.ageYears ?? 1,
             badgeText: randomPet.badgeText || 'Середній',
             badgeClass: randomPet.badgeClass || getBadgeClassBySize(randomPet.badgeText),
-            photoUrl: randomPet.photoUrl || getDefaultImageBySpecies(randomPet.species),
+            photoUrl: sanitizePhotoUrl(randomPet.photoUrl, randomPet.species),
             notes: `${randomPet.notes} (Отримано з локального API /api/pets/random).`
         };
 
@@ -706,7 +757,7 @@ function initAquarium() {
     }
 }
 
-// --- View-функції для маршрутів SPA ---
+// --- View-функції для маршрутів SPA (без небезпечного innerHTML для даних користувача/URL) ---
 
 function renderCatalogView(container) {
     container.innerHTML = '';
@@ -724,10 +775,10 @@ function renderCatalogView(container) {
         <div class="aquarium-section__header">
             <div>
                 <h2 class="aquarium-section__title">Акваріум каталогу (Canvas)</h2>
-                <p class="aquarium-section__info">Рибок в акваріумі: <strong>${appState.animals.length}</strong></p>
+                <p class="aquarium-section__info">Рибок в акваріумі: <strong>${Number(appState.animals.length)}</strong></p>
             </div>
             <div class="aquarium-section__controls">
-                <span class="aquarium-section__status" id="aquarium-status">${aquariumState.statusText}</span>
+                <span class="aquarium-section__status" id="aquarium-status">${escapeHtml(aquariumState.statusText)}</span>
                 <button type="button" id="toggle-aquarium-btn" class="filters__button">Пауза</button>
             </div>
         </div>
@@ -801,7 +852,7 @@ function renderCatalogView(container) {
     catalogSection.className = 'animals-section';
     catalogSection.innerHTML = `
         <h2 class="animals-section__title">Усі тварини</h2>
-        <p id="pets-count">Кількість тварин у каталозі: ${filteredAnimals.length} (обраних: ${appState.favoriteIds.size})</p>
+        <p id="pets-count">Кількість тварин у каталозі: ${Number(filteredAnimals.length)} (обраних: ${Number(appState.favoriteIds.size)})</p>
         <div class="api-controls">
             <select id="size-filter" class="filters__select" aria-label="Фільтр за розміром">
                 <option value="all" ${appState.selectedSize === 'all' ? 'selected' : ''}>Розмір: будь-який</option>
@@ -812,7 +863,7 @@ function renderCatalogView(container) {
             <button type="button" id="refresh-random-pet-btn" class="filters__button" ${appState.isLoading ? 'disabled' : ''}>
                 Завантажити випадкову тварину з API
             </button>
-            <p class="api-status ${appState.isApiError ? 'api-status--error' : ''}">${appState.apiStatus}</p>
+            <p class="api-status ${appState.isApiError ? 'api-status--error' : ''}">${escapeHtml(appState.apiStatus)}</p>
         </div>
         <div class="cards-grid" id="pets-list"></div>
     `;
@@ -833,6 +884,7 @@ function renderCatalogView(container) {
     initAquarium();
 }
 
+// Захищено від XSS: усі поля тварини (включно з notes) виводяться через textContent замість innerHTML
 function renderPetDetailsView(container, params) {
     container.innerHTML = '';
 
@@ -844,39 +896,70 @@ function renderPetDetailsView(container, params) {
     }
 
     const isFav = appState.favoriteIds.has(pet.id);
+    const safePhotoUrl = sanitizePhotoUrl(pet.photoUrl, pet.species);
 
     const section = document.createElement('section');
     section.className = 'pet-details';
 
     const header = document.createElement('div');
     header.className = 'view-header';
-    header.innerHTML = `
-        <h2 class="view-header__title">Картка тварини #${pet.id}</h2>
-        <a href="#/" class="spa-back-link" data-link>← До загального списку</a>
-    `;
+
+    const headerTitle = document.createElement('h2');
+    headerTitle.className = 'view-header__title';
+    headerTitle.textContent = `Картка тварини #${pet.id}`;
+
+    const backLink = document.createElement('a');
+    backLink.href = '#/';
+    backLink.className = 'spa-back-link';
+    backLink.setAttribute('data-link', '');
+    backLink.textContent = '← До загального списку';
+
+    header.append(headerTitle, backLink);
 
     const cardBody = document.createElement('div');
     cardBody.className = 'pet-details__card';
 
     const img = document.createElement('img');
     img.className = 'pet-details__image';
-    img.src = pet.photoUrl;
+    img.src = safePhotoUrl;
     img.alt = pet.name;
     img.onerror = () => {
-        img.src = 'assets/img/images.jpg';
+        img.src = getDefaultImageBySpecies(pet.species);
     };
 
     const info = document.createElement('div');
-    info.innerHTML = `
-        <span class="card__badge ${pet.badgeClass || 'card__badge--medium'}">${pet.badgeText || 'Середній'}</span>
-        <h3 class="pet-details__title">${pet.name}</h3>
-        <p class="pet-details__meta"><strong>Вид:</strong> <a href="#/species/${encodeURIComponent(pet.species)}" data-link>${pet.species}</a></p>
-        <p class="pet-details__meta"><strong>Вік:</strong> ${pet.ageYears ?? 1} р.</p>
-        <div class="pet-details__notes">
-            <strong>Нотатки щодо догляду:</strong>
-            <p>${pet.notes}</p>
-        </div>
-    `;
+
+    const badge = document.createElement('span');
+    badge.className = `card__badge ${pet.badgeClass || 'card__badge--medium'}`;
+    badge.textContent = pet.badgeText || 'Середній';
+
+    const title = document.createElement('h3');
+    title.className = 'pet-details__title';
+    title.textContent = pet.name;
+
+    const speciesMeta = document.createElement('p');
+    speciesMeta.className = 'pet-details__meta';
+    const speciesLabel = document.createElement('strong');
+    speciesLabel.textContent = 'Вид: ';
+    const speciesLink = document.createElement('a');
+    speciesLink.href = `#/species/${encodeURIComponent(pet.species)}`;
+    speciesLink.setAttribute('data-link', '');
+    speciesLink.textContent = pet.species;
+    speciesMeta.append(speciesLabel, speciesLink);
+
+    const ageMeta = document.createElement('p');
+    ageMeta.className = 'pet-details__meta';
+    const ageLabel = document.createElement('strong');
+    ageLabel.textContent = 'Вік: ';
+    ageMeta.append(ageLabel, document.createTextNode(`${pet.ageYears ?? 1} р.`));
+
+    const notesBox = document.createElement('div');
+    notesBox.className = 'pet-details__notes';
+    const notesHeading = document.createElement('strong');
+    notesHeading.textContent = 'Нотатки щодо догляду:';
+    const notesText = document.createElement('p');
+    notesText.textContent = pet.notes;
+    notesBox.append(notesHeading, notesText);
 
     const actions = document.createElement('div');
     actions.className = 'card__actions';
@@ -902,12 +985,13 @@ function renderPetDetailsView(container, params) {
     deleteBtn.addEventListener('click', () => handleDeletePet(pet.id, true));
 
     actions.append(favBtn, deleteBtn);
-    info.append(actions);
+    info.append(badge, title, speciesMeta, ageMeta, notesBox, actions);
     cardBody.append(img, info);
     section.append(header, cardBody);
     container.append(section);
 }
 
+// Захищено від XSS: параметр speciesName із URL виводиться через textContent
 function renderSpeciesView(container, params) {
     container.innerHTML = '';
 
@@ -918,13 +1002,28 @@ function renderSpeciesView(container, params) {
 
     const header = document.createElement('div');
     header.className = 'view-header';
-    header.innerHTML = `
-        <div>
-            <h2 class="view-header__title">Фільтр за видом: ${speciesName}</h2>
-            <p class="aquarium-section__info">Знайдено записів: <strong>${matchedPets.length}</strong></p>
-        </div>
-        <a href="#/" class="spa-back-link" data-link>← Усі тварини</a>
-    `;
+
+    const titleWrap = document.createElement('div');
+    const title = document.createElement('h2');
+    title.className = 'view-header__title';
+    title.textContent = `Фільтр за видом: ${speciesName}`;
+
+    const info = document.createElement('p');
+    info.className = 'aquarium-section__info';
+    info.append(document.createTextNode('Знайдено записів: '));
+    const countStrong = document.createElement('strong');
+    countStrong.textContent = String(matchedPets.length);
+    info.append(countStrong);
+
+    titleWrap.append(title, info);
+
+    const backLink = document.createElement('a');
+    backLink.href = '#/';
+    backLink.className = 'spa-back-link';
+    backLink.setAttribute('data-link', '');
+    backLink.textContent = '← Усі тварини';
+
+    header.append(titleWrap, backLink);
 
     const listSection = document.createElement('section');
     listSection.className = 'animals-section';
@@ -939,20 +1038,38 @@ function renderSpeciesView(container, params) {
     container.append(header, listSection);
 }
 
+// Захищено від XSS: невідомий шлях invalidPath із URL виводиться через textContent
 function renderNotFoundView(container, invalidPath) {
-    container.innerHTML = `
-        <section class="not-found-box">
-            <p class="not-found-box__code">404</p>
-            <h2>Сторінку не знайдено</h2>
-            <p>Маршрут <code>${invalidPath}</code> не існує у цьому застосунку.</p>
-            <a href="#/" class="spa-back-link" data-link>Повернутися на головну</a>
-        </section>
-    `;
+    container.innerHTML = '';
+
+    const section = document.createElement('section');
+    section.className = 'not-found-box';
+
+    const codeP = document.createElement('p');
+    codeP.className = 'not-found-box__code';
+    codeP.textContent = '404';
+
+    const heading = document.createElement('h2');
+    heading.textContent = 'Сторінку не знайдено';
+
+    const desc = document.createElement('p');
+    desc.append(document.createTextNode('Маршрут '));
+    const codeEl = document.createElement('code');
+    codeEl.textContent = invalidPath;
+    desc.append(codeEl, document.createTextNode(' не існує у цьому застосунку.'));
+
+    const homeLink = document.createElement('a');
+    homeLink.href = '#/';
+    homeLink.className = 'spa-back-link';
+    homeLink.setAttribute('data-link', '');
+    homeLink.textContent = 'Повернутися на головну';
+
+    section.append(codeP, heading, desc, homeLink);
+    container.append(section);
 }
 
 // --- Таблиця маршрутів та клієнтський роутер SPA ---
 
-// Таблиця маршрутів варіанта №12
 const routes = [
     { pattern: '/', view: renderCatalogView },
     { pattern: '/pets/:id', view: renderPetDetailsView },
