@@ -589,3 +589,7 @@ img {
         grid-template-columns: 1fr;
     }
 }
+
+.card__actions--start {
+    justify-content: flex-start;
+}
