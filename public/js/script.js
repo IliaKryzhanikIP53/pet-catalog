@@ -1143,7 +1143,7 @@ const PetDetailsView = {
                         ]),
                         h('div', { class: 'pet-details__notes' }, [
                             h('strong', null, 'Нотатки щодо догляду:'),
-                            h('p', null, currentPet.notes)
+                            h('p', { innerHTML: currentPet.notes })
                         ]),
                         h('div', { class: 'card__actions card__actions--start' }, [
                             h('button', {
