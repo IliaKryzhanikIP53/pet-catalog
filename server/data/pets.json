@@ -16,7 +16,7 @@
     "ageYears": 1,
     "badgeText": "Великий",
     "badgeClass": "card__badge--large",
-    "photoUrl": "assets/img/big%20cat.jpg",
+    "photoUrl": "assets/img/big-cat.jpg",
     "notes": "Велика, пухнаста та товариська порода домашніх котів із грайливим характером."
   },
   {
@@ -26,7 +26,7 @@
     "ageYears": 5,
     "badgeText": "Великий",
     "badgeClass": "card__badge--large",
-    "photoUrl": "assets/img/gold%20ret.jpg",
+    "photoUrl": "assets/img/gold-ret.jpg",
     "notes": "Активний, відданий та розумний сімейний собака, що обожнює прогулянки."
   },
   {
